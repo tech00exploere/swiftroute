@@ -6,8 +6,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/swiftroute/backend/internal/middleware"
 	"github.com/swiftroute/backend/internal/models"
+	"github.com/swiftroute/backend/internal/repository"
 	"github.com/swiftroute/backend/internal/service"
-	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type PricingHandler struct {
@@ -22,7 +22,11 @@ func (ph *PricingHandler) EstimatePricing(c *gin.Context) {
 	var req struct {
 		PickupLocation  models.GeoJSONPoint `json:"pickup_location"`
 		DropoffLocation models.GeoJSONPoint `json:"dropoff_location"`
+		PickupAddress   string              `json:"pickup_address"`
+		DropoffAddress  string              `json:"dropoff_address"`
 		PackageCategory string              `json:"package_category"`
+		PackageType     string              `json:"package_type"`
+		VehicleType     string              `json:"vehicle_type"`
 		WeightGrams     int                 `json:"weight_grams"`
 		DeliverySpeed   string              `json:"delivery_speed"`
 	}
@@ -33,9 +37,14 @@ func (ph *PricingHandler) EstimatePricing(c *gin.Context) {
 	}
 
 	userID := middleware.GetUserID(c)
-	customerOID, err := bson.ObjectIDFromHex(userID)
-	if err != nil {
-		customerOID = bson.NewObjectID()
+	customerOID := repository.ParseUserObjectID(userID)
+
+	vehicleStr := req.PackageType
+	if vehicleStr == "" {
+		vehicleStr = req.VehicleType
+	}
+	if vehicleStr == "" {
+		vehicleStr = req.PackageCategory
 	}
 
 	quote, err := ph.pricingService.GenerateQuote(
@@ -43,7 +52,10 @@ func (ph *PricingHandler) EstimatePricing(c *gin.Context) {
 		customerOID,
 		req.PickupLocation,
 		req.DropoffLocation,
+		req.PickupAddress,
+		req.DropoffAddress,
 		req.PackageCategory,
+		vehicleStr,
 		req.WeightGrams,
 		req.DeliverySpeed,
 	)

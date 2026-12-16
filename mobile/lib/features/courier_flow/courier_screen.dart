@@ -1,9 +1,15 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:swiftroute/core/database/database.dart';
-import 'package:swiftroute/features/courier_flow/outbox_sync_controller.dart';
+import 'package:swiftroute/core/location/location_service.dart';
+import 'package:swiftroute/core/network/dio_client.dart';
+import 'package:swiftroute/core/theme/app_theme.dart';
+import 'package:swiftroute/core/websocket/ws_manager.dart';
+import 'package:swiftroute/features/auth/auth_controller.dart';
+
+final dioClientProvider = Provider((ref) => DioClient());
 
 class CourierScreen extends ConsumerStatefulWidget {
   const CourierScreen({super.key});
@@ -13,164 +19,292 @@ class CourierScreen extends ConsumerStatefulWidget {
 }
 
 class _CourierScreenState extends ConsumerState<CourierScreen> {
-  bool _isOnline = false;
-  bool _simulateOffline = false;
-  bool _hasIncomingOrder = true;
-  int _countdown = 15;
-  Timer? _timer;
-  String? _acceptedOrderID;
-  String _workflowStage = 'NAVIGATE_TO_PICKUP';
+  bool _isOnline = true;
+  String _selectedVehicleType = '2-Wheeler';
+  List<Map<String, dynamic>> _availableOffers = [];
+  List<Map<String, dynamic>> _activeJobs = [];
+  String? _claimingOrderId;
+  bool _isLoading = false;
+  StreamSubscription? _wsSub;
 
-  int _selectedDayFilterIndex = 0; // 0: Today, 1: Yesterday, 2: 11 Dec, 3: 10 Dec
-
-  final List<Map<String, dynamic>> _dailyPerformanceLogs = [
-    {
-      'date': 'Today',
-      'fullDate': 'Dec 13, 2026',
-      'hoursWorked': '6.5 hrs',
-      'earnings': '₹850.50',
-      'completed': '6',
-      'rating': '4.9 ★',
-      'acceptance': '98%',
-      'intensity': 0.8, // 80% intensity -> Darker Amber
-      'tasks': [
-        {
-          'id': '650123456789',
-          'route': 'Central Hub, M.G. Rd ➔ Indiranagar 100ft Rd',
-          'time': '6:45 PM',
-          'payout': '₹110.50',
-          'status': 'DELIVERED',
-        },
-        {
-          'id': '650198765432',
-          'route': 'Koramangala 5th Block ➔ HSR Layout Sec 2',
-          'time': '4:15 PM',
-          'payout': '₹145.00',
-          'status': 'DELIVERED',
-        },
-        {
-          'id': '650111223344',
-          'route': 'Whitefield Main Rd ➔ Marathahalli Bridge',
-          'time': '1:30 PM',
-          'payout': '₹220.00',
-          'status': 'DELIVERED',
-        },
-      ],
-    },
-    {
-      'date': 'Yesterday',
-      'fullDate': 'Dec 12, 2026',
-      'hoursWorked': '8.2 hrs',
-      'earnings': '₹1,240.00',
-      'completed': '9',
-      'rating': '5.0 ★',
-      'acceptance': '100%',
-      'intensity': 1.0, // 100% max intensity -> Deep Amber
-      'tasks': [
-        {
-          'id': '650188776655',
-          'route': 'MG Road ➔ Electronic City Phase 1',
-          'time': '7:15 PM',
-          'payout': '₹310.00',
-          'status': 'DELIVERED',
-        },
-        {
-          'id': '650144332211',
-          'route': 'Jayanagar 4th Block ➔ BTM Layout 2nd Stage',
-          'time': '3:40 PM',
-          'payout': '₹125.00',
-          'status': 'DELIVERED',
-        },
-      ],
-    },
-    {
-      'date': '11 Dec',
-      'fullDate': 'Dec 11, 2026',
-      'hoursWorked': '0 hrs (Day Off)',
-      'earnings': '₹0.00',
-      'completed': '0',
-      'rating': '—',
-      'acceptance': '—',
-      'intensity': 0.0, // 0% intensity -> Black/Dark Slate
-      'tasks': [],
-    },
-    {
-      'date': '10 Dec',
-      'fullDate': 'Dec 10, 2026',
-      'hoursWorked': '4.0 hrs',
-      'earnings': '₹620.00',
-      'completed': '4',
-      'rating': '4.8 ★',
-      'acceptance': '95%',
-      'intensity': 0.45, // 45% intensity -> Moderate Amber
-      'tasks': [
-        {
-          'id': '650133221100',
-          'route': 'Banashankari 3rd Stage ➔ JP Nagar 6th Phase',
-          'time': '5:10 PM',
-          'payout': '₹155.00',
-          'status': 'DELIVERED',
-        },
-      ],
-    },
+  static const List<String> _vehicleOptions = [
+    '2-Wheeler',
+    'Trucks & Tempo',
+    'Packers & Movers',
   ];
 
-  final TextEditingController _otpController = TextEditingController();
+  int _selectedDayFilterIndex = 0;
+
+  List<Map<String, dynamic>> _dailyPerformanceLogs = [];
 
   @override
   void initState() {
     super.initState();
-    _startCountdown();
+    _fetchActiveJobStatus();
+    _fetchAvailableOrders();
+    _fetchCourierStats();
+    _syncCourierLocation();
+    _initWebSocket();
   }
 
-  void _startCountdown() {
-    _countdown = 15;
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
+  Future<void> _fetchActiveJobStatus() async {
+    try {
+      final dio = ref.read(dioClientProvider).dio;
+      final resp = await dio.get('/courier/active-job');
+      if (mounted && resp.statusCode == 200) {
+        final rawOrders = resp.data['orders'] as List?;
+        final parsed = rawOrders != null
+            ? rawOrders.map((e) => Map<String, dynamic>.from(e as Map)).toList()
+            : (resp.data['order'] != null
+                ? [Map<String, dynamic>.from(resp.data['order'] as Map)]
+                : <Map<String, dynamic>>[]);
+        setState(() {
+          _activeJobs = parsed;
+        });
       }
-      if (_countdown > 0 && _isOnline) {
-        setState(() => _countdown--);
-      } else if (!_isOnline) {
-        // paused
-      } else {
-        timer.cancel();
-        setState(() => _hasIncomingOrder = false);
+    } catch (_) {}
+  }
+
+  Future<void> _syncCourierLocation() async {
+    if (!_isOnline) return;
+    final pos = await LocationService().getCurrentLocation();
+    if (pos != null) {
+      try {
+        await ref.read(dioClientProvider).dio.post('/courier/telemetry', data: {
+          'lat': pos.latitude,
+          'lng': pos.longitude,
+          'vehicle_type': _selectedVehicleType,
+        });
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _fetchCourierStats() async {
+    try {
+      final dio = ref.read(dioClientProvider).dio;
+      final resp = await dio.get('/courier/stats');
+      if (resp.statusCode == 200 && resp.data['days'] != null) {
+        final List raw = resp.data['days'];
+        final parsed = raw.map((d) {
+          final earningsPaise = (d['earnings_paise'] as num?)?.toDouble() ?? 0.0;
+          final completed = (d['completed'] as num?)?.toInt() ?? 0;
+          final intensity = (d['intensity'] as num?)?.toDouble() ?? 0.0;
+          return {
+            'date': d['date'] ?? 'Today',
+            'fullDate': d['full_date'] ?? '',
+            'hoursWorked': completed > 0 ? '$completed trips' : 'No trips',
+            'earnings': '₹${(earningsPaise / 100.0).toStringAsFixed(2)}',
+            'completed': '$completed',
+            'rating': '—',
+            'acceptance': '—',
+            'intensity': intensity,
+          };
+        }).toList();
+        if (mounted) {
+          setState(() => _dailyPerformanceLogs = parsed);
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _initWebSocket() {
+    final auth = ref.read(authProvider);
+    final ws = WebSocketManager();
+    ws.connect(
+      userId: auth.userId.isNotEmpty ? auth.userId : 'courier',
+      role: 'COURIER',
+      token: auth.token,
+      initialRoom: 'radar',
+    );
+
+    _wsSub = ws.messages.listen((msg) {
+      if (!mounted) return;
+      final type = msg['type'] as String?;
+      if (type == 'new_order_offer') {
+        final orderMap = msg['order'] as Map<String, dynamic>?;
+        if (orderMap != null) {
+          final orderId = (orderMap['id'] as String?) ?? (msg['order_id'] as String? ?? '');
+          final distMeters = (msg['route_distance_meters'] as num?)?.toDouble() ??
+              (orderMap['route_distance_meters'] as num?)?.toDouble() ??
+              0.0;
+          final distText = distMeters > 0 ? '${(distMeters / 1000.0).toStringAsFixed(1)} km' : 'Calculating...';
+          final pickupAddr = (msg['pickup_address'] as String?) ??
+              (orderMap['pickup_address'] as String?) ??
+              'Pickup Location';
+          final dropoffAddr = (msg['dropoff_address'] as String?) ??
+              (orderMap['dropoff_address'] as String?) ??
+              'Dropoff Location';
+
+          _addOrUpdateOffer({
+            'id': orderId,
+            'status': 'SEARCHING',
+            'package_type': orderMap['package_type'] ?? 'Small Parcel',
+            'pickup_address': pickupAddr.isNotEmpty ? pickupAddr : 'Pickup Location',
+            'dropoff_address': dropoffAddr.isNotEmpty ? dropoffAddr : 'Dropoff Location',
+            'distance': distText,
+            'courier_payout': (msg['courier_payout'] as num?)?.toDouble() ??
+                (((orderMap['fare_paise'] as num?)?.toDouble() ?? 0.0) / 100.0 * 0.85),
+          });
+        } else {
+          _fetchAvailableOrders();
+        }
+      } else if (type == 'offer_withdrawn' || type == 'offer_expired' || type == 'order_assigned') {
+        final orderId = msg['order_id'] as String?;
+        if (orderId != null) {
+          setState(() {
+            _availableOffers.removeWhere((o) => o['id'] == orderId);
+          });
+        } else {
+          _fetchAvailableOrders();
+        }
       }
     });
   }
 
-  Future<void> _claimOrder(String orderId) async {
+  void _addOrUpdateOffer(Map<String, dynamic> offer) {
+    if (!mounted) return;
+    final orderId = offer['id'] as String;
+    setState(() {
+      _availableOffers.removeWhere((o) => o['id'] == orderId);
+      _availableOffers.insert(0, offer);
+    });
+  }
+
+  Future<void> _fetchAvailableOrders() async {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
+
     try {
       final dio = ref.read(dioClientProvider).dio;
-      final response = await dio.post('/orders/$orderId/claim', data: {
-        "courier_id": "650999999999999999999999"
+      final response = await dio.get('/orders/available');
+      if (response.statusCode == 200 && response.data['orders'] != null) {
+        final List raw = response.data['orders'];
+        final parsed = raw.map((item) {
+          final id = (item['id'] as String?) ?? 'Order';
+          final payout = (item['courier_payout'] as num?)?.toDouble() ?? 0.0;
+          final pkgType = (item['package_type'] as String?) ?? 'Small Parcel';
+          final pickupAddr = (item['pickup_address'] as String?) ?? '';
+          final dropoffAddr = (item['dropoff_address'] as String?) ?? '';
+          final distMeters = (item['route_distance_meters'] as num?)?.toDouble() ?? 0.0;
+          final distKm = (item['distance_km'] as num?)?.toDouble() ?? (distMeters / 1000.0);
+
+          return {
+            'id': id,
+            'status': (item['status'] as String?) ?? 'SEARCHING',
+            'package_type': pkgType,
+            'pickup_address': pickupAddr.isNotEmpty ? pickupAddr : 'Pickup Location',
+            'dropoff_address': dropoffAddr.isNotEmpty ? dropoffAddr : 'Dropoff Location',
+            'distance': distKm > 0 ? '${distKm.toStringAsFixed(1)} km' : '—',
+            'courier_payout': payout,
+          };
+        }).toList();
+
+        if (mounted) {
+          setState(() {
+            _availableOffers = parsed;
+            _isLoading = false;
+          });
+        }
+        return;
+      }
+    } catch (_) {}
+
+    if (mounted) {
+      setState(() {
+        _availableOffers = [];
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _toggleOnlineStatus(bool online) async {
+    setState(() => _isOnline = online);
+    if (online) {
+      _fetchActiveJobStatus();
+      _fetchAvailableOrders();
+      _syncCourierLocation();
+    }
+    try {
+      final pos = online ? await LocationService().getCurrentLocation() : null;
+      final dio = ref.read(dioClientProvider).dio;
+      await dio.post('/courier/status', data: {
+        'is_online': online,
+        'vehicle_type': _selectedVehicleType,
+        if (pos != null) 'lat': pos.latitude,
+        if (pos != null) 'lng': pos.longitude,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _selectVehicle(String vehicle) async {
+    setState(() => _selectedVehicleType = vehicle);
+    if (_isOnline) {
+      try {
+        await ref.read(dioClientProvider).dio.post('/courier/status', data: {
+          'is_online': true,
+          'vehicle_type': vehicle,
+        });
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _claimOrder(String orderId) async {
+    if (_claimingOrderId != null) return;
+    setState(() => _claimingOrderId = orderId);
+    try {
+      final auth = ref.read(authProvider);
+      final dio = ref.read(dioClientProvider).dio;
+      await dio.post('/orders/$orderId/claim', data: {
+        "courier_id": auth.userId.isNotEmpty ? auth.userId : "courier"
       });
 
       if (!mounted) return;
 
       setState(() {
-        _acceptedOrderID = response.data['order']['id'];
-        _hasIncomingOrder = false;
-        _workflowStage = 'NAVIGATE_TO_PICKUP';
+        _claimingOrderId = null;
+        _availableOffers.removeWhere((o) => o['id'] == orderId);
       });
-      _timer?.cancel();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Delivery accepted successfully. Navigating to pickup.'), backgroundColor: Color(0xFF059669)),
+          const SnackBar(content: Text('Delivery claimed! Opening active job...'), backgroundColor: Color(0xFF059669)),
         );
         context.go('/courier/active');
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _hasIncomingOrder = false);
-      _timer?.cancel();
+      setState(() => _claimingOrderId = null);
+      _fetchActiveJobStatus();
+      _fetchAvailableOrders();
+      String errorMsg = 'Unable to claim delivery.';
+      if (e is DioException) {
+        final serverErr = e.response?.data is Map ? (e.response?.data['error'] as String?) : null;
+        if (serverErr != null && serverErr.isNotEmpty) {
+          errorMsg = serverErr;
+        } else if (e.response?.statusCode == 401 || e.response?.statusCode == 403) {
+          errorMsg = 'Session unauthorized for Courier actions. Please switch role or sign in again.';
+        } else if (e.response?.statusCode == 409) {
+          errorMsg = 'This delivery has already been claimed by another partner.';
+        }
+      }
       if (mounted) {
+        final isAlreadyActive = errorMsg.contains('active delivery') || errorMsg.contains('active job');
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('This delivery has already been accepted by another partner.'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(errorMsg),
+            backgroundColor: AppTheme.obsidianslate,
+            action: isAlreadyActive
+                ? SnackBarAction(
+                    label: 'Active Job',
+                    textColor: AppTheme.warmAmber,
+                    onPressed: () {
+                      if (context.mounted) {
+                        context.go('/courier/active');
+                      }
+                    },
+                  )
+                : null,
+          ),
         );
       }
     }
@@ -178,8 +312,7 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _otpController.dispose();
+    _wsSub?.cancel();
     super.dispose();
   }
 
@@ -187,42 +320,43 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
     if (intensity == 0.0) {
       return isSelected ? const Color(0xFF334155) : const Color(0xFF0F172A);
     }
-    // Scale intensity: darker amber for more hours worked
     if (intensity >= 0.8) {
-      return const Color(0xFFD97706); // Dark Amber
+      return AppTheme.warmAmber;
     } else if (intensity >= 0.4) {
-      return const Color(0xFFF59E0B); // Amber/Yellow
+      return const Color(0xFFF59E0B);
     }
-    return const Color(0xFFFBBF24); // Light Amber
+    return const Color(0xFFFBBF24);
   }
 
   @override
   Widget build(BuildContext context) {
-    const brandBlue = Color(0xFF1D4ED8);
-    const bgSoft = Color(0xFFF1F5F9);
-    final activePerf = _dailyPerformanceLogs[_selectedDayFilterIndex];
-    final List tasks = activePerf['tasks'] as List;
+    final activePerf = _dailyPerformanceLogs.isNotEmpty
+        ? _dailyPerformanceLogs[_selectedDayFilterIndex.clamp(0, _dailyPerformanceLogs.length - 1)]
+        : {
+            'date': 'Today',
+            'fullDate': 'Loading...',
+            'hoursWorked': '—',
+            'earnings': '₹0.00',
+            'completed': '0',
+            'rating': '—',
+            'acceptance': '—',
+            'intensity': 0.0,
+          };
 
     return Center(
       child: Container(
         constraints: const BoxConstraints(maxWidth: 440),
         decoration: BoxDecoration(
-          color: bgSoft,
+          color: AppTheme.canvasBg,
           borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-            ),
-          ],
+          boxShadow: const [AppTheme.cardShadow],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(24),
           child: Scaffold(
-            backgroundColor: bgSoft,
+            backgroundColor: AppTheme.canvasBg,
             appBar: AppBar(
-              title: const Text('Courier Dispatch Radar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF0F172A))),
+              title: const Text('Courier Dispatch Radar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.textDark)),
               backgroundColor: Colors.white,
               elevation: 0,
             ),
@@ -231,31 +365,7 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Offline Banner
-                  if (_simulateOffline)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: Colors.orange.shade100,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.orange.shade400),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.cloud_off, color: Colors.orange, size: 20),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Airplane Mode Simulated · Outbox queue active',
-                              style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold, fontSize: 12),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                  // 1. Courier Header Dashboard Card with Dynamic Work Intensity Heatmap
+                  // 1. Courier Header Dashboard Card
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
@@ -265,13 +375,7 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
                         end: Alignment.bottomRight,
                       ),
                       borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF0F172A).withValues(alpha: 0.18),
-                          blurRadius: 18,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
+                      boxShadow: const [AppTheme.cardShadow],
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -279,84 +383,104 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text('Courier Partner', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, fontWeight: FontWeight.bold)),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(color: const Color(0xFF059669), borderRadius: BorderRadius.circular(10)),
-                              child: const Text('Verified Partner', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                            const Text('Courier Partner Mode', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.bold)),
+                            Switch(
+                              value: _isOnline,
+                              activeThumbColor: AppTheme.warmAmber,
+                              activeTrackColor: Colors.white24,
+                              onChanged: _toggleOnlineStatus,
                             ),
                           ],
                         ),
-                        const SizedBox(height: 8),
                         Text(
                           _isOnline ? "You're Online" : "You're Offline",
                           style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          _isOnline ? "Stay available to receive nearby dispatch offers." : "Go online when you're ready to receive deliveries.",
+                          _isOnline ? "Scanning nearby 5km radius for $_selectedVehicleType offers." : "Go online to receive nearby delivery dispatches.",
                           style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
+                        // Vehicle Selector Chips
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: _vehicleOptions.map((v) {
+                              final selected = _selectedVehicleType == v;
+                              return GestureDetector(
+                                onTap: () => _selectVehicle(v),
+                                child: Container(
+                                  margin: const EdgeInsets.only(right: 8),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: selected ? AppTheme.warmAmber : Colors.white10,
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    v,
+                                    style: TextStyle(
+                                      color: selected ? AppTheme.obsidianslate : Colors.white70,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
                         const Divider(height: 1, color: Colors.white12),
                         const SizedBox(height: 14),
 
-                        // Dynamic Work Intensity Heatmap Pills (Darker Yellow = More Worked, Black = No Work)
+                        // Work Log History Chips
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             const Text('Work Log History:', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.bold)),
-                            Row(
-                              children: List.generate(_dailyPerformanceLogs.length, (index) {
-                                final isSelected = _selectedDayFilterIndex == index;
-                                final item = _dailyPerformanceLogs[index];
-                                final intensity = item['intensity'] as double;
-                                final pillColor = _getPillColor(intensity, isSelected);
+                            Flexible(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: List.generate(_dailyPerformanceLogs.length, (index) {
+                                    final isSelected = _selectedDayFilterIndex == index;
+                                    final item = _dailyPerformanceLogs[index];
+                                    final intensity = item['intensity'] as double;
+                                    final pillColor = _getPillColor(intensity, isSelected);
 
-                                return GestureDetector(
-                                  onTap: () => setState(() => _selectedDayFilterIndex = index),
-                                  child: Container(
-                                    margin: const EdgeInsets.only(left: 6),
-                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                                    decoration: BoxDecoration(
-                                      color: pillColor,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: isSelected ? Colors.white : Colors.transparent,
-                                        width: isSelected ? 1.5 : 0,
+                                    return GestureDetector(
+                                      onTap: () => setState(() => _selectedDayFilterIndex = index),
+                                      child: Container(
+                                        margin: const EdgeInsets.only(left: 6),
+                                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                                        decoration: BoxDecoration(
+                                          color: pillColor,
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(
+                                            color: isSelected ? Colors.white : Colors.transparent,
+                                            width: isSelected ? 1.5 : 0,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          item['date'] as String,
+                                          style: TextStyle(
+                                            color: intensity == 0.0 ? Colors.white60 : Colors.black87,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                    child: Text(
-                                      item['date'] as String,
-                                      style: TextStyle(
-                                        color: intensity == 0.0 ? Colors.white60 : Colors.black87,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              }),
+                                    );
+                                  }),
+                                ),
+                              ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 14),
 
-                        // Selected Day Header & Hours Worked
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('${activePerf['fullDate']} Performance', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(6)),
-                              child: Text('${activePerf['hoursWorked']}', style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 11, fontWeight: FontWeight.bold)),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Stats Row for Selected Day
+                        // Selected Day Performance Row
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
@@ -371,298 +495,115 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
                   ),
                   const SizedBox(height: 16),
 
-                  // 2. Tasks Completed on Selected Day Card
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('Tasks Completed on ${activePerf['date']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A))),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(color: const Color(0xFFDCFCE7), borderRadius: BorderRadius.circular(8)),
-                              child: Text('${tasks.length} Jobs', style: const TextStyle(color: Color(0xFF059669), fontSize: 11, fontWeight: FontWeight.bold)),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        if (tasks.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 16.0),
-                            child: Center(
-                              child: Text('No delivery tasks completed on this day (Day Off).', style: TextStyle(color: Color(0xFF64748B), fontSize: 12)),
-                            ),
-                          )
-                        else
-                          ...tasks.map((task) => Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF8FAFC),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                                ),
-                                child: Row(
-                                  children: [
-                                    const Icon(Icons.check_circle_outline, color: Color(0xFF059669), size: 20),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text('#${task['id']} · ${task['time']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF0F172A))),
-                                          const SizedBox(height: 2),
-                                          Text(task['route'] as String, style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)), overflow: TextOverflow.ellipsis),
-                                        ],
-                                      ),
-                                    ),
-                                    Text(task['payout'] as String, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF059669))),
-                                  ],
-                                ),
-                              )),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // 3. Availability & Offline Simulation Controls Card
-                  Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Column(
-                      children: [
-                        SwitchListTile(
-                          title: const Text('Online Availability', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A))),
-                          subtitle: Text(_isOnline ? 'GPS Active · Searching 5km radius' : 'Dispatches are currently paused', style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                          value: _isOnline,
-                          activeThumbColor: brandBlue,
-                          onChanged: (val) => setState(() {
-                            _isOnline = val;
-                            if (val) _startCountdown();
-                          }),
-                        ),
-                        const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                        SwitchListTile(
-                          title: const Text('Simulate Airplane Mode', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.orange)),
-                          subtitle: const Text('Queues delivery milestones in Drift SQLite Outbox', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                          value: _simulateOffline,
-                          activeThumbColor: Colors.orange,
-                          onChanged: (val) => setState(() => _simulateOffline = val),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // 4. Dispatch Radar Offer / Offline Banner
-                  if (!_isOnline) ...[
+                  if (_activeJobs.isNotEmpty) ...[
                     Container(
-                      padding: const EdgeInsets.all(24),
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: const Color(0xFF059669),
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                        boxShadow: const [AppTheme.cardShadow],
                       ),
-                      child: const Column(
+                      child: Row(
                         children: [
-                          Icon(Icons.radar, size: 48, color: Color(0xFF94A3B8)),
-                          SizedBox(height: 12),
-                          Text("You're Offline", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
-                          SizedBox(height: 4),
-                          Text("Turn on Availability above to receive nearby delivery dispatches.", textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF64748B), fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                  ] else if (_hasIncomingOrder && _acceptedOrderID == null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFF7ED),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFFFDBA74), width: 2),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.orange.withValues(alpha: 0.1),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Row(
-                                children: [
-                                  Icon(Icons.bolt_rounded, color: Colors.orange, size: 20),
-                                  SizedBox(width: 6),
-                                  Text('Incoming Dispatch Offer', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFFC2410C))),
-                                ],
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: _countdown < 5 ? Colors.red.shade100 : Colors.orange.shade200,
-                                  borderRadius: BorderRadius.circular(10),
+                          const Icon(Icons.delivery_dining_rounded, color: Colors.white, size: 28),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${_activeJobs.length} Active ${_activeJobs.length == 1 ? 'Delivery' : 'Deliveries'} in Batch',
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
                                 ),
-                                child: Text('Expires in ${_countdown}s', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.black87)),
-                              ),
-                            ],
-                          ),
-                          const Divider(height: 20, color: Color(0xFFFED7AA)),
-                          const Text('📍 Pickup: Central Hub, M.G. Road (1.2 km away)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Color(0xFF0F172A))),
-                          const SizedBox(height: 6),
-                          const Text('🏁 Dropoff: Indiranagar 100ft Rd (3.4 km)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Color(0xFF0F172A))),
-                          const SizedBox(height: 6),
-                          const Text('📦 Package: 2-Wheeler · Small Parcel · Fragile', style: TextStyle(color: Color(0xFF64748B), fontSize: 12)),
-                          const SizedBox(height: 14),
-                          const Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('Courier Net Payout (85%)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A))),
-                              Text('₹110.50', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF059669))),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: () {
-                                    if (!mounted) return;
-                                    setState(() => _hasIncomingOrder = false);
-                                  },
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: Colors.red,
-                                    side: const BorderSide(color: Colors.red),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                  ),
-                                  child: const Text('Decline', style: TextStyle(fontWeight: FontWeight.bold)),
+                                Text(
+                                  _activeJobs.length < 5
+                                      ? 'You can accept up to ${5 - _activeJobs.length} more parcel(s) on this trip'
+                                      : 'Batch capacity reached (5/5 parcels)',
+                                  style: const TextStyle(color: Colors.white70, fontSize: 11),
                                 ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: ElevatedButton(
-                                  onPressed: () => _claimOrder('650123456789012345678901'),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF059669),
-                                    foregroundColor: Colors.white,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                  ),
-                                  child: const Text('Accept Delivery', style: TextStyle(fontWeight: FontWeight.bold)),
-                                ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ],
-                      ),
-                    ),
-                  ] else ...[
-                    Container(
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: const Column(
-                        children: [
-                          Icon(Icons.radar, size: 48, color: brandBlue),
-                          SizedBox(height: 12),
-                          Text("Searching for Deliveries...", textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
-                          SizedBox(height: 4),
-                          Text('Location active · Connected to dispatch engine', style: TextStyle(color: Color(0xFF64748B), fontSize: 12)),
+                          ElevatedButton(
+                            onPressed: () => context.go('/courier/active'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: const Color(0xFF059669),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            child: const Text('Manage', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                          ),
                         ],
                       ),
                     ),
                   ],
-                  const SizedBox(height: 20),
 
-                  // 5. Drift SQLite Sync Outbox Inspector Card
-                  FutureBuilder<List<SyncOutboxData>>(
-                    future: ref.read(outboxSyncControllerProvider.notifier).pendingMutations,
-                    builder: (context, snapshot) {
-                      final pendingOutbox = snapshot.data ?? [];
-                      return Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                  // 2. Incoming Live Offers Header
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Live Dispatch Radar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textDark)),
+                      if (_isOnline)
+                        IconButton(
+                          icon: const Icon(Icons.refresh_rounded, size: 20, color: AppTheme.obsidianslate),
+                          onPressed: _fetchAvailableOrders,
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                const Text('📦 Drift SQLite Sync Outbox', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0F172A))),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: pendingOutbox.isNotEmpty ? const Color(0xFFFFEDD5) : const Color(0xFFDCFCE7),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    '${pendingOutbox.length} Queued',
-                                    style: TextStyle(color: pendingOutbox.isNotEmpty ? Colors.orange.shade800 : const Color(0xFF059669), fontSize: 11, fontWeight: FontWeight.bold),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            if (pendingOutbox.isEmpty)
-                              const Text('Outbox is fully synchronized with MongoDB server.', style: TextStyle(color: Color(0xFF64748B), fontSize: 12))
-                            else
-                              ...pendingOutbox.map((item) => ListTile(
-                                    dense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                    title: Text('Event: ${item.eventType}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                    subtitle: Text('ID: ${item.eventId.substring(0, 8)}... | ${ref.read(outboxSyncControllerProvider.notifier).getStatusMessage(item.syncStatus)}', style: const TextStyle(fontSize: 11)),
-                                  )),
-                            const SizedBox(height: 12),
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton.icon(
-                                onPressed: () async {
-                                  if (!mounted) return;
-                                  setState(() => _simulateOffline = false); // Reconnect
-                                  await ref.read(outboxSyncControllerProvider.notifier).syncOutboxQueue();
-                                  if (!mounted) return;
-                                  setState(() {});
-                                  if (mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Delivery update synced successfully.'), backgroundColor: Color(0xFF059669)),
-                                    );
-                                  }
-                                },
-                                icon: const Icon(Icons.sync_rounded, size: 18),
-                                label: const Text('Flush Outbox Queue (Sync)', style: TextStyle(fontWeight: FontWeight.bold)),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF0F172A),
-                                  foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
+                    ],
                   ),
+                  const SizedBox(height: 10),
+
+                  // 3. Real Available Offers or Clean Scanning State
+                  if (!_isOnline) ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppTheme.borderSubtle),
+                      ),
+                      child: const Column(
+                        children: [
+                          Icon(Icons.cloud_off_rounded, size: 40, color: AppTheme.textMuted),
+                          SizedBox(height: 10),
+                          Text('You are Currently Offline', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark)),
+                          SizedBox(height: 4),
+                          Text('Toggle the online switch above to start receiving live delivery offers.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                        ],
+                      ),
+                    ),
+                  ] else if (_isLoading) ...[
+                    const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator(color: AppTheme.obsidianslate))),
+                  ] else if (_availableOffers.isNotEmpty) ...[
+                    ..._availableOffers.map((offer) => _buildOfferCard(offer)),
+                  ] else ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppTheme.borderSubtle),
+                        boxShadow: const [AppTheme.cardShadow],
+                      ),
+                      child: const Column(
+                        children: [
+                          SizedBox(
+                            width: 28,
+                            height: 28,
+                            child: CircularProgressIndicator(strokeWidth: 2.5, color: AppTheme.obsidianslate),
+                          ),
+                          SizedBox(height: 12),
+                          Text('Scanning for nearby deliveries...', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark)),
+                          SizedBox(height: 4),
+                          Text('Stay online to receive real-time MongoDB dispatch offers.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -672,14 +613,97 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
     );
   }
 
-  Widget _statItem(String value, String label) {
+  Widget _buildOfferCard(Map<String, dynamic> offer) {
+    final id = offer['id'] as String;
+    final payout = (offer['courier_payout'] as num?)?.toDouble() ?? 0.0;
+    final vehicle = offer['package_type'] as String? ?? 'Parcel';
+    final pickupAddr = offer['pickup_address'] as String? ?? 'Pickup Location';
+    final dropoffAddr = offer['dropoff_address'] as String? ?? 'Dropoff Location';
+    final distance = offer['distance'] as String? ?? '';
+
     return Container(
-      constraints: const BoxConstraints(minWidth: 70),
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.warmAmber, width: 1.5),
+        boxShadow: const [AppTheme.cardShadow],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(color: AppTheme.statusSearchingBg, borderRadius: BorderRadius.circular(6)),
+                  child: Text(
+                    distance.isNotEmpty ? 'NEW OFFER • $vehicle • $distance' : 'NEW OFFER • $vehicle',
+                    style: const TextStyle(color: AppTheme.statusSearchingText, fontSize: 10, fontWeight: FontWeight.bold),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text('₹${payout.toStringAsFixed(2)}', style: AppTheme.currencyStyle(fontSize: 20, color: const Color(0xFF059669))),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text('Order #${id.length > 8 ? id.substring(0, 8) : id}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textDark)),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const Icon(Icons.circle, color: Color(0xFF10B981), size: 10),
+              const SizedBox(width: 8),
+              Expanded(child: Text('Pickup: $pickupAddr', style: const TextStyle(fontSize: 12, color: AppTheme.textDark), overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(Icons.location_on, color: AppTheme.warmAmber, size: 12),
+              const SizedBox(width: 8),
+              Expanded(child: Text('Drop-off: $dropoffAddr', style: const TextStyle(fontSize: 12, color: AppTheme.textDark), overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: ElevatedButton.icon(
+              onPressed: (_activeJobs.length >= 5 || _claimingOrderId != null) ? null : () => _claimOrder(id),
+              icon: _claimingOrderId == id
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.bolt_rounded, color: AppTheme.warmAmber, size: 18),
+              label: Text(
+                _activeJobs.length >= 5
+                    ? 'Batch Full (5/5 Parcels)'
+                    : (_claimingOrderId == id ? 'Claiming...' : (_activeJobs.isNotEmpty ? 'Add to Delivery Batch' : 'Accept Delivery')),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.obsidianslate,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statItem(String value, String label) {
+    return Flexible(
       child: Column(
         children: [
-          Text(value, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+          Text(value, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
           const SizedBox(height: 2),
-          Text(label, style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11)),
+          Text(label, style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 10), overflow: TextOverflow.ellipsis),
         ],
       ),
     );

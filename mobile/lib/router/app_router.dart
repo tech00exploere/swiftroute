@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:swiftroute/core/theme/app_theme.dart';
 import 'package:swiftroute/features/auth/auth_controller.dart';
 import 'package:swiftroute/features/auth/login_screen.dart';
 import 'package:swiftroute/features/auth/welcome_screen.dart';
@@ -12,6 +13,7 @@ import 'package:swiftroute/features/customer_flow/tracking_screen.dart';
 import 'package:swiftroute/features/courier_flow/courier_screen.dart';
 import 'package:swiftroute/features/courier_flow/active_delivery_screen.dart';
 import 'package:swiftroute/features/wallet/wallet_screen.dart';
+import 'package:swiftroute/screens/support_chat_sheet.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final auth = ref.watch(authProvider);
@@ -34,7 +36,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         return role == AppRole.customer ? '/customer' : '/courier';
       }
 
-      // Role-Based Route Guards
+      // Role-Based Identity Route Guards
       if (auth.isAuthenticated && role == AppRole.customer && path.startsWith('/courier')) {
         return '/customer';
       }
@@ -138,69 +140,143 @@ class ScaffoldShell extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          'SwiftRoute [${currentRole.name.toUpperCase()}]',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-          overflow: TextOverflow.ellipsis,
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFF15A29), Color(0xFF1D4ED8)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFF15A29).withValues(alpha: 0.35),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: const Icon(Icons.near_me_rounded, color: Colors.white, size: 19),
+            ),
+            const SizedBox(width: 10),
+            RichText(
+              text: const TextSpan(
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, letterSpacing: -0.4),
+                children: [
+                  TextSpan(text: 'Swift', style: TextStyle(color: Colors.white)),
+                  TextSpan(text: 'Route', style: TextStyle(color: Color(0xFFF15A29))),
+                ],
+              ),
+            ),
+          ],
         ),
-        backgroundColor: Colors.deepOrange,
+        backgroundColor: AppTheme.obsidianslate,
         foregroundColor: Colors.white,
+        elevation: 0,
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 8.0),
-            child: ActionChip(
-              avatar: Icon(
-                currentRole == AppRole.customer ? Icons.person : Icons.delivery_dining,
-                size: 16,
-                color: Colors.deepOrange,
+            padding: const EdgeInsets.only(right: 14.0),
+            child: InkWell(
+              onTap: () => SupportChatSheet.show(context),
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.support_agent_rounded, size: 16, color: Color(0xFF38BDF8)),
+                    SizedBox(width: 6),
+                    Text(
+                      'Support',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 12),
+                    ),
+                  ],
+                ),
               ),
-              label: Text(
-                currentRole == AppRole.customer ? 'Customer' : 'Courier',
-                style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.deepOrange, fontSize: 12),
-              ),
-              backgroundColor: Colors.white,
-              onPressed: () {
-                ref.read(roleProvider.notifier).toggleRole();
-                final newRole = ref.read(roleProvider);
-                if (newRole == AppRole.customer) {
-                  context.go('/customer');
-                } else {
-                  context.go('/courier');
-                }
-              },
             ),
           ),
         ],
       ),
       body: child,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: currentIndex,
-        onDestinationSelected: (index) {
-          if (currentRole == AppRole.customer) {
-            if (index == 0) context.go('/customer');
-            if (index == 1) context.go('/customer/deliveries');
-            if (index == 2) context.go('/wallet');
-            if (index == 3) context.go('/customer/profile');
-          } else {
-            if (index == 0) context.go('/courier');
-            if (index == 1) context.go('/courier/active');
-            if (index == 2) context.go('/wallet');
-            if (index == 3) context.go('/courier/profile');
-          }
-        },
-        destinations: currentRole == AppRole.customer
-            ? const [
-                NavigationDestination(icon: Icon(Icons.home), label: 'Home'),
-                NavigationDestination(icon: Icon(Icons.local_shipping), label: 'Deliveries'),
-                NavigationDestination(icon: Icon(Icons.account_balance_wallet), label: 'Wallet'),
-                NavigationDestination(icon: Icon(Icons.person), label: 'Profile'),
-              ]
-            : const [
-                NavigationDestination(icon: Icon(Icons.radar), label: 'Radar'),
-                NavigationDestination(icon: Icon(Icons.directions_bike), label: 'Active Job'),
-                NavigationDestination(icon: Icon(Icons.payments), label: 'Earnings'),
-                NavigationDestination(icon: Icon(Icons.person), label: 'Profile'),
-              ],
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: AppTheme.borderSubtle, width: 1)),
+        ),
+        child: NavigationBar(
+          backgroundColor: Colors.white,
+          elevation: 0,
+          indicatorColor: AppTheme.obsidianslate,
+          selectedIndex: currentIndex,
+          onDestinationSelected: (index) {
+            if (currentRole == AppRole.customer) {
+              if (index == 0) context.go('/customer');
+              if (index == 1) context.go('/customer/deliveries');
+              if (index == 2) context.go('/wallet');
+              if (index == 3) context.go('/customer/profile');
+            } else {
+              if (index == 0) context.go('/courier');
+              if (index == 1) context.go('/courier/active');
+              if (index == 2) context.go('/wallet');
+              if (index == 3) context.go('/courier/profile');
+            }
+          },
+          destinations: currentRole == AppRole.customer
+              ? const [
+                  NavigationDestination(
+                    icon: Icon(Icons.home_outlined, color: AppTheme.textMuted),
+                    selectedIcon: Icon(Icons.home_rounded, color: Colors.white),
+                    label: 'Home',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.local_shipping_outlined, color: AppTheme.textMuted),
+                    selectedIcon: Icon(Icons.local_shipping_rounded, color: Colors.white),
+                    label: 'Deliveries',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.account_balance_wallet_outlined, color: AppTheme.textMuted),
+                    selectedIcon: Icon(Icons.account_balance_wallet_rounded, color: Colors.white),
+                    label: 'Wallet',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.person_outline, color: AppTheme.textMuted),
+                    selectedIcon: Icon(Icons.person_rounded, color: Colors.white),
+                    label: 'Profile',
+                  ),
+                ]
+              : const [
+                  NavigationDestination(
+                    icon: Icon(Icons.radar_outlined, color: AppTheme.textMuted),
+                    selectedIcon: Icon(Icons.radar_rounded, color: Colors.white),
+                    label: 'Radar',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.directions_bike_outlined, color: AppTheme.textMuted),
+                    selectedIcon: Icon(Icons.directions_bike_rounded, color: Colors.white),
+                    label: 'Active Job',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.payments_outlined, color: AppTheme.textMuted),
+                    selectedIcon: Icon(Icons.payments_rounded, color: Colors.white),
+                    label: 'Earnings',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.person_outline, color: AppTheme.textMuted),
+                    selectedIcon: Icon(Icons.person_rounded, color: Colors.white),
+                    label: 'Profile',
+                  ),
+                ],
+        ),
       ),
     );
   }

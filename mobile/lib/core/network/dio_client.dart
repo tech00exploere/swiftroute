@@ -3,14 +3,29 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 class DioClient {
+  static final DioClient _instance = DioClient._internal();
+  factory DioClient() => _instance;
+
   late final Dio dio;
   final uuid = const Uuid();
+  String? _authToken;
 
-  static const String devBearerToken =
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJzd2lmdHJvdXRlLWFwaSIsImV4cCI6MTgyODYyOTgzOCwiaXNzIjoic3dpZnRyb3V0ZS1hdXRoIiwibmJmIjoxNzk3MDkwMjM4LCJyb2xlIjoiQ1VTVE9NRVIiLCJzdWIiOiI2NTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEifQ.d1TVIdux7G5nMVFSdbIuGCxIAru9jdrb0qrq5djkzIA';
+  void setAuthToken(String? token) {
+    _authToken = token;
+    if (token != null && token.isNotEmpty) {
+      dio.options.headers['Authorization'] = 'Bearer $token';
+    } else {
+      dio.options.headers.remove('Authorization');
+    }
+  }
 
-  DioClient() {
-    final String hostUrl = kIsWeb ? 'http://localhost:8080/api/v1' : 'http://10.0.2.2:8080/api/v1';
+  String? get authToken => _authToken;
+
+  DioClient._internal() {
+    const customApiUrl = String.fromEnvironment('API_URL', defaultValue: '');
+    final String hostUrl = customApiUrl.isNotEmpty
+        ? customApiUrl
+        : (kIsWeb ? 'http://localhost:8080/api/v1' : 'http://10.0.2.2:8080/api/v1');
 
     dio = Dio(
       BaseOptions(
@@ -19,7 +34,6 @@ class DioClient {
         receiveTimeout: const Duration(seconds: 10),
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': 'Bearer $devBearerToken',
         },
       ),
     );
@@ -31,8 +45,8 @@ class DioClient {
           if (options.method == 'POST' || options.method == 'PUT') {
             options.headers['X-Idempotency-Key'] = uuid.v4();
           }
-          if (!options.headers.containsKey('Authorization')) {
-            options.headers['Authorization'] = 'Bearer $devBearerToken';
+          if (_authToken != null && _authToken!.isNotEmpty) {
+            options.headers['Authorization'] = 'Bearer $_authToken';
           }
           return handler.next(options);
         },

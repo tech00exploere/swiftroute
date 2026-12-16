@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:swiftroute/core/network/dio_client.dart';
+import 'package:swiftroute/core/theme/app_theme.dart';
+import 'package:swiftroute/core/websocket/ws_manager.dart';
 
 final dioClientProvider = Provider((ref) => DioClient());
 
 class DeliveryItem {
   final String id;
-  final String status; // IN_TRANSIT, DELIVERED, SEARCHING
+  final String status; // SEARCHING, ASSIGNED, PICKED_UP, DELIVERED, CANCELLED
   final String pickupAddress;
   final String dropoffAddress;
   final String distance;
@@ -28,7 +31,7 @@ class DeliveryItem {
     required this.packageCategory,
   });
 
-  bool get isActive => status == 'IN_TRANSIT' || status == 'SEARCHING' || status == 'COURIER_ASSIGNED';
+  bool get isActive => status == 'SEARCHING' || status == 'ASSIGNED' || status == 'PICKED_UP' || status == 'IN_TRANSIT';
 }
 
 final deliveriesProvider = StateNotifierProvider<DeliveriesNotifier, DeliveriesState>((ref) {
@@ -75,51 +78,34 @@ class DeliveriesState {
 
 class DeliveriesNotifier extends StateNotifier<DeliveriesState> {
   final dynamic dio;
+  StreamSubscription? _wsSub;
 
   DeliveriesNotifier(this.dio)
       : super(DeliveriesState(
-          orders: _mockInitialOrders,
+          orders: [],
           selectedFilterIndex: 0,
           isLoading: false,
         )) {
     fetchOrders();
+    _listenWebSocket();
   }
 
-  static final List<DeliveryItem> _mockInitialOrders = [
-    DeliveryItem(
-      id: '650123456789',
-      status: 'IN_TRANSIT',
-      pickupAddress: 'Central Hub, M.G. Road, Bangalore',
-      dropoffAddress: 'Indiranagar 100ft Rd, Bangalore',
-      distance: '6.4 km',
-      dateTime: 'Today, 6:45 PM',
-      fare: 130.00,
-      vehicle: '2-Wheeler',
-      packageCategory: 'Small Parcel',
-    ),
-    DeliveryItem(
-      id: '650198765432',
-      status: 'DELIVERED',
-      pickupAddress: 'Koramangala 5th Block, Bangalore',
-      dropoffAddress: 'HSR Layout Sector 2, Bangalore',
-      distance: '4.2 km',
-      dateTime: 'Yesterday, 2:15 PM',
-      fare: 95.00,
-      vehicle: '2-Wheeler',
-      packageCategory: 'Documents',
-    ),
-    DeliveryItem(
-      id: '650111223344',
-      status: 'DELIVERED',
-      pickupAddress: 'Whitefield Main Rd, Bangalore',
-      dropoffAddress: 'Marathahalli Bridge, Bangalore',
-      distance: '8.1 km',
-      dateTime: '10 Dec 2026, 11:30 AM',
-      fare: 240.00,
-      vehicle: 'Trucks & Tempo',
-      packageCategory: 'Medium Box',
-    ),
-  ];
+  void _listenWebSocket() {
+    final ws = WebSocketManager();
+    _wsSub = ws.messages.listen((msg) {
+      final type = msg['type'] as String?;
+      if (type == 'new_order_offer' ||
+          type == 'order_assigned' ||
+          type == 'order_accepted' ||
+          type == 'pickup_verified' ||
+          type == 'delivery_completed' ||
+          type == 'delivery_event' ||
+          type == 'offer_expired' ||
+          type == 'order_status_changed') {
+        fetchOrders();
+      }
+    });
+  }
 
   void setFilter(int index) {
     state = state.copyWith(selectedFilterIndex: index);
@@ -130,27 +116,61 @@ class DeliveriesNotifier extends StateNotifier<DeliveriesState> {
     try {
       final response = await dio.get('/orders');
       final List raw = response.data['orders'] ?? [];
-      if (raw.isNotEmpty) {
-        final parsed = raw.map((item) {
-          return DeliveryItem(
-            id: item['id'] ?? '65012345',
-            status: item['status'] ?? 'IN_TRANSIT',
-            pickupAddress: item['pickup_address'] ?? 'Central Hub, M.G. Road',
-            dropoffAddress: item['dropoff_address'] ?? 'Indiranagar 100ft Rd',
-            distance: '${((item['fare_paise'] ?? 13000) / 2000).toStringAsFixed(1)} km',
-            dateTime: 'Today, 6:45 PM',
-            fare: ((item['fare_paise'] ?? 13000) / 100).toDouble(),
-            vehicle: item['package_type'] ?? '2-Wheeler',
-            packageCategory: item['package_type'] ?? 'Small Parcel',
-          );
-        }).toList();
-        state = state.copyWith(orders: parsed, isLoading: false);
-      } else {
-        state = state.copyWith(orders: _mockInitialOrders, isLoading: false);
-      }
-    } catch (_) {
-      state = state.copyWith(orders: _mockInitialOrders, isLoading: false);
+
+      final parsed = raw.map((item) {
+        final id = (item['id'] as String?) ?? 'Order';
+        final status = (item['status'] as String?) ?? 'SEARCHING';
+        final packageType = (item['package_type'] as String?) ?? (item['vehicle_type'] as String? ?? 'Small Parcel');
+        final farePaise = (item['fare_paise'] as num?)?.toDouble() ?? 0.0;
+        final distKm = (item['distance_km'] as num?)?.toDouble() ?? (((item['route_distance_meters'] as num?)?.toDouble() ?? 0.0) / 1000.0);
+
+        final pAddrRaw = item['pickup_address'] as String?;
+        final dAddrRaw = item['dropoff_address'] as String?;
+
+        final pCoords = item['pickup_location']?['coordinates'] as List?;
+        final dCoords = item['dropoff_location']?['coordinates'] as List?;
+
+        String pickupAddr = pAddrRaw ?? '';
+        if (pickupAddr.isEmpty && pCoords != null && pCoords.length >= 2) {
+          pickupAddr = 'Pickup (${pCoords[1].toStringAsFixed(4)}°N, ${pCoords[0].toStringAsFixed(4)}°E)';
+        }
+        if (pickupAddr.isEmpty) {
+          pickupAddr = 'Pickup Location';
+        }
+
+        String dropoffAddr = dAddrRaw ?? '';
+        if (dropoffAddr.isEmpty && dCoords != null && dCoords.length >= 2) {
+          dropoffAddr = 'Drop-Off (${dCoords[1].toStringAsFixed(4)}°N, ${dCoords[0].toStringAsFixed(4)}°E)';
+        }
+        if (dropoffAddr.isEmpty) {
+          dropoffAddr = 'Drop-Off Location';
+        }
+
+        final formattedDist = distKm > 0 ? '${distKm.toStringAsFixed(1)} km' : 'Direct Route';
+
+        return DeliveryItem(
+          id: id,
+          status: status,
+          pickupAddress: pickupAddr,
+          dropoffAddress: dropoffAddr,
+          distance: formattedDist,
+          dateTime: 'Recent Order',
+          fare: farePaise / 100.0,
+          vehicle: packageType,
+          packageCategory: packageType,
+        );
+      }).toList();
+
+      state = state.copyWith(orders: parsed, isLoading: false);
+    } catch (e) {
+      state = state.copyWith(orders: [], isLoading: false, error: e.toString());
     }
+  }
+
+  @override
+  void dispose() {
+    _wsSub?.cancel();
+    super.dispose();
   }
 }
 
@@ -159,8 +179,6 @@ class DeliveriesScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    const brandBlue = Color(0xFF1D4ED8);
-    const bgSoft = Color(0xFFF1F5F9);
     final deliveriesState = ref.watch(deliveriesProvider);
     final notifier = ref.read(deliveriesProvider.notifier);
 
@@ -170,34 +188,28 @@ class DeliveriesScreen extends ConsumerWidget {
       child: Container(
         constraints: const BoxConstraints(maxWidth: 440),
         decoration: BoxDecoration(
-          color: bgSoft,
+          color: AppTheme.canvasBg,
           borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-            ),
-          ],
+          boxShadow: const [AppTheme.cardShadow],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(24),
           child: Scaffold(
-            backgroundColor: bgSoft,
+            backgroundColor: AppTheme.canvasBg,
             appBar: AppBar(
               title: Row(
                 children: [
-                  const Text('My Deliveries', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF0F172A))),
+                  const Text('My Deliveries', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.textDark)),
                   const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: brandBlue.withValues(alpha: 0.12),
+                      color: AppTheme.obsidianslate.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
                       '${deliveriesState.orders.length}',
-                      style: const TextStyle(color: brandBlue, fontSize: 12, fontWeight: FontWeight.bold),
+                      style: const TextStyle(color: AppTheme.obsidianslate, fontSize: 12, fontWeight: FontWeight.bold),
                     ),
                   ),
                 ],
@@ -207,7 +219,7 @@ class DeliveriesScreen extends ConsumerWidget {
             ),
             body: Column(
               children: [
-                // Segmented Filter Bar
+                // Segmented Control Filter Bar
                 Container(
                   color: Colors.white,
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -227,11 +239,11 @@ class DeliveriesScreen extends ConsumerWidget {
                   ),
                 ),
 
-                // Pull-to-refresh List View
+                // Pull-to-refresh Order List
                 Expanded(
                   child: RefreshIndicator(
                     onRefresh: notifier.fetchOrders,
-                    color: brandBlue,
+                    color: AppTheme.obsidianslate,
                     child: filteredList.isEmpty
                         ? ListView(
                             physics: const AlwaysScrollableScrollPhysics(),
@@ -243,19 +255,18 @@ class DeliveriesScreen extends ConsumerWidget {
                                   child: Column(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      const Icon(Icons.inbox_outlined, size: 64, color: Color(0xFF94A3B8)),
-                                      const SizedBox(height: 16),
-                                      const Text('No Deliveries Found', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
-                                      const SizedBox(height: 6),
-                                      const Text('You have no deliveries matching the selected filter.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF64748B), fontSize: 13)),
+                                      const Icon(Icons.inbox_outlined, size: 56, color: AppTheme.textMuted),
+                                      const SizedBox(height: 14),
+                                      const Text('No Deliveries Found', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
+                                      const SizedBox(height: 4),
+                                      const Text('You have no active or past deliveries yet.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textMuted, fontSize: 13)),
                                       const SizedBox(height: 20),
                                       ElevatedButton.icon(
-                                        key: const Key('book_first_delivery_btn'),
                                         onPressed: () => context.go('/customer'),
-                                        icon: const Icon(Icons.add_location_alt_outlined),
+                                        icon: const Icon(Icons.add_location_alt_outlined, size: 18),
                                         label: const Text('Book Your First Delivery', style: TextStyle(fontWeight: FontWeight.bold)),
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: brandBlue,
+                                          backgroundColor: AppTheme.obsidianslate,
                                           foregroundColor: Colors.white,
                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                                         ),
@@ -286,7 +297,6 @@ class DeliveriesScreen extends ConsumerWidget {
 
   Widget _buildFilterPill(BuildContext context, WidgetRef ref, String label, int index, int selectedIndex) {
     final isSelected = selectedIndex == index;
-    const brandBlue = Color(0xFF1D4ED8);
 
     return Expanded(
       child: GestureDetector(
@@ -307,7 +317,7 @@ class DeliveriesScreen extends ConsumerWidget {
             style: TextStyle(
               fontSize: 11,
               fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-              color: isSelected ? brandBlue : const Color(0xFF64748B),
+              color: isSelected ? AppTheme.obsidianslate : AppTheme.textMuted,
             ),
           ),
         ),
@@ -316,44 +326,42 @@ class DeliveriesScreen extends ConsumerWidget {
   }
 
   Widget _buildDeliveryCard(BuildContext context, DeliveryItem order) {
-    const brandBlue = Color(0xFF1D4ED8);
+    Color statusBg = AppTheme.statusSearchingBg;
+    Color statusText = AppTheme.statusSearchingText;
 
-    final statusBg = order.isActive ? const Color(0xFFDBEAFE) : const Color(0xFFDCFCE7);
-    final statusColor = order.isActive ? brandBlue : const Color(0xFF059669);
+    if (order.status == 'DELIVERED') {
+      statusBg = AppTheme.statusDeliveredBg;
+      statusText = AppTheme.statusDeliveredText;
+    } else if (order.status == 'PICKED_UP' || order.status == 'IN_TRANSIT') {
+      statusBg = AppTheme.statusTransitBg;
+      statusText = AppTheme.statusTransitText;
+    }
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
+      margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: Border.all(color: AppTheme.borderSubtle),
+        boxShadow: const [AppTheme.cardShadow],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Row: Order ID & Status Badge
+          // Header: Order ID & Status Pill
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
                 child: Row(
                   children: [
-                    Text('#${order.id.length > 8 ? order.id.substring(0, 8) : order.id}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A))),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(6)),
-                        child: Text('${order.vehicle} · ${order.packageCategory}', style: const TextStyle(fontSize: 10, color: Color(0xFF64748B), fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
-                      ),
+                    Text('#${order.id.length > 8 ? order.id.substring(0, 8) : order.id}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textDark)),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(6)),
+                      child: Text('${order.vehicle} • ${order.distance}', style: const TextStyle(fontSize: 10, color: AppTheme.textMuted, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
                     ),
                   ],
                 ),
@@ -364,21 +372,21 @@ class DeliveriesScreen extends ConsumerWidget {
                 decoration: BoxDecoration(color: statusBg, borderRadius: BorderRadius.circular(8)),
                 child: Text(
                   order.status.replaceAll('_', ' '),
-                  style: TextStyle(color: statusColor, fontSize: 10, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: statusText, fontSize: 10, fontWeight: FontWeight.bold),
                 ),
               ),
             ],
           ),
-          const Divider(height: 20, color: Color(0xFFF1F5F9)),
+          const Divider(height: 18, color: AppTheme.borderSubtle),
 
-          // Route Timeline
+          // Route Visual Connector
           Row(
             children: [
               Column(
                 children: [
-                  const Icon(Icons.circle, color: Color(0xFF10B981), size: 12),
-                  Container(width: 2, height: 28, color: const Color(0xFFCBD5E1)),
-                  const Icon(Icons.location_on, color: Color(0xFFEF4444), size: 14),
+                  const Icon(Icons.circle, color: Color(0xFF10B981), size: 10),
+                  Container(width: 2, height: 26, color: const Color(0xFFCBD5E1)),
+                  const Icon(Icons.location_on, color: AppTheme.warmAmber, size: 14),
                 ],
               ),
               const SizedBox(width: 12),
@@ -386,30 +394,28 @@ class DeliveriesScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(order.pickupAddress, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFF0F172A)), overflow: TextOverflow.ellipsis),
-                    const SizedBox(height: 12),
-                    Text(order.dropoffAddress, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFF0F172A)), overflow: TextOverflow.ellipsis),
+                    Text(order.pickupAddress, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textDark), overflow: TextOverflow.ellipsis),
+                    const SizedBox(height: 10),
+                    Text(order.dropoffAddress, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textDark), overflow: TextOverflow.ellipsis),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Text('${order.distance} · ${order.dateTime}', style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-          const Divider(height: 20, color: Color(0xFFF1F5F9)),
+          const Divider(height: 18, color: AppTheme.borderSubtle),
 
           // Footer Action Row
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('₹${order.fare.toStringAsFixed(2)}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+              Text('₹${order.fare.toStringAsFixed(2)}', style: AppTheme.currencyStyle(fontSize: 18)),
               if (order.isActive)
                 ElevatedButton.icon(
                   onPressed: () => context.go('/tracking/${order.id}'),
-                  icon: const Icon(Icons.radar, size: 16),
+                  icon: const Icon(Icons.radar_rounded, size: 16),
                   label: const Text('Track Live', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: brandBlue,
+                    backgroundColor: AppTheme.obsidianslate,
                     foregroundColor: Colors.white,
                     elevation: 0,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -421,8 +427,8 @@ class DeliveriesScreen extends ConsumerWidget {
                   icon: const Icon(Icons.refresh_rounded, size: 16),
                   label: const Text('Rebook', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF0F172A),
-                    side: const BorderSide(color: Color(0xFFCBD5E1)),
+                    foregroundColor: AppTheme.textDark,
+                    side: const BorderSide(color: AppTheme.borderSubtle),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                 ),

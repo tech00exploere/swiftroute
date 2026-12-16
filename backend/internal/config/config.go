@@ -24,12 +24,16 @@ func LoadConfig() *Config {
 	}
 	uri := os.Getenv("MONGODB_URI")
 	if uri == "" {
-		uri = "mongodb://localhost:27017/swiftroute?directConnection=true"
+		uri = "mongodb://localhost:27017/swiftroute"
+	}
+	dbName := os.Getenv("DB_NAME")
+	if dbName == "" {
+		dbName = "swiftroute"
 	}
 	return &Config{
 		Port:       port,
 		MongoDBURI: uri,
-		DBName:     "swiftroute",
+		DBName:     dbName,
 	}
 }
 
@@ -100,6 +104,18 @@ func initIndexes(ctx context.Context, db *mongo.Database) error {
 	_, err = db.Collection("delivery_events").Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys:    bson.D{{Key: "event_id", Value: 1}},
 		Options: options.Index().SetUnique(true),
+	})
+	if err != nil {
+		return err
+	}
+
+	// 6. User locations 2dsphere index on location + compound status
+	_, err = db.Collection("user_locations").Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{
+			{Key: "location", Value: "2dsphere"},
+			{Key: "is_online", Value: 1},
+			{Key: "is_available", Value: 1},
+		},
 	})
 	if err != nil {
 		return err

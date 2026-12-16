@@ -14,12 +14,25 @@ type GeoJSONPoint struct {
 type User struct {
 	ID               bson.ObjectID `bson:"_id,omitempty" json:"id,omitempty"`
 	Name             string        `bson:"name" json:"name"`
+	Email            string        `bson:"email,omitempty" json:"email,omitempty"`
 	Phone            string        `bson:"phone" json:"phone"`
+	PasswordHash     string        `bson:"password_hash,omitempty" json:"-"`
 	RoleCapabilities []string      `bson:"role_capabilities" json:"role_capabilities"` // ["customer", "courier"]
 	WalletBalance    int64         `bson:"wallet_balance_paise" json:"wallet_balance_paise"`
 	IsOnline         bool          `bson:"is_online" json:"is_online"`
 	CurrentLocation  GeoJSONPoint  `bson:"current_location" json:"current_location"`
 	UpdatedAt        time.Time     `bson:"updated_at" json:"updated_at"`
+}
+
+type UserLocation struct {
+	ID          string       `bson:"_id,omitempty" json:"id,omitempty"`
+	UserID      string       `bson:"user_id" json:"user_id"`
+	Role        string       `bson:"role" json:"role"`                 // "COURIER" or "CUSTOMER"
+	IsOnline    bool         `bson:"is_online" json:"is_online"`
+	IsAvailable bool         `bson:"is_available" json:"is_available"` // True when not on active delivery
+	VehicleType string       `bson:"vehicle_type" json:"vehicle_type"` // "2-Wheeler", "Trucks & Tempo", etc.
+	Location    GeoJSONPoint `bson:"location" json:"location"`
+	UpdatedAt   time.Time    `bson:"updated_at" json:"updated_at"`
 }
 
 type TimelineEvent struct {
@@ -29,20 +42,26 @@ type TimelineEvent struct {
 }
 
 type Order struct {
-	ID              bson.ObjectID   `bson:"_id,omitempty" json:"id,omitempty"`
-	CustomerID      bson.ObjectID   `bson:"customer_id" json:"customer_id"`
-	CourierID       *bson.ObjectID  `bson:"courier_id,omitempty" json:"courier_id,omitempty"`
-	PickupLocation  GeoJSONPoint    `bson:"pickup_location" json:"pickup_location"`
-	DropoffLocation GeoJSONPoint    `bson:"dropoff_location" json:"dropoff_location"`
-	FarePaise       int64           `bson:"fare_paise" json:"fare_paise"`
-	PackageType     string          `bson:"package_type" json:"package_type"`
-	WeightGrams     int             `bson:"weight_grams" json:"weight_grams"`
-	DeliverySpeed   string          `bson:"delivery_speed" json:"delivery_speed"`
-	Instructions    string          `bson:"instructions" json:"instructions"`
-	Status          string          `bson:"status" json:"status"` // SEARCHING, ASSIGNED, PICKED_UP, DELIVERED, CANCELLED
-	Version         int64           `bson:"version" json:"version"`
-	TimelineEvents  []TimelineEvent `bson:"timeline_events" json:"timeline_events"`
-	CreatedAt       time.Time       `bson:"created_at" json:"created_at"`
+	ID                  bson.ObjectID   `bson:"_id,omitempty" json:"id,omitempty"`
+	CustomerID          bson.ObjectID   `bson:"customer_id" json:"customer_id"`
+	CourierID           *bson.ObjectID  `bson:"courier_id,omitempty" json:"courier_id,omitempty"`
+	PickupLocation      GeoJSONPoint    `bson:"pickup_location" json:"pickup_location"`
+	DropoffLocation     GeoJSONPoint    `bson:"dropoff_location" json:"dropoff_location"`
+	PickupAddress       string          `bson:"pickup_address" json:"pickup_address"`
+	DropoffAddress      string          `bson:"dropoff_address" json:"dropoff_address"`
+	RouteDistanceMeters float64         `bson:"route_distance_meters" json:"route_distance_meters"`
+	DistanceKM          float64         `bson:"distance_km" json:"distance_km"`
+	FarePaise           int64           `bson:"fare_paise" json:"fare_paise"`
+	PackageType         string          `bson:"package_type" json:"package_type"`
+	WeightGrams         int             `bson:"weight_grams" json:"weight_grams"`
+	DeliverySpeed       string          `bson:"delivery_speed" json:"delivery_speed"`
+	Instructions        string          `bson:"instructions" json:"instructions"`
+	PickupOTP           string          `bson:"pickup_otp,omitempty" json:"pickup_otp,omitempty"`
+	DropoffOTP          string          `bson:"dropoff_otp,omitempty" json:"dropoff_otp,omitempty"`
+	Status              string          `bson:"status" json:"status"` // SEARCHING, ASSIGNED, PICKED_UP, DELIVERED, CANCELLED
+	Version             int64           `bson:"version" json:"version"`
+	TimelineEvents      []TimelineEvent `bson:"timeline_events" json:"timeline_events"`
+	CreatedAt           time.Time       `bson:"created_at" json:"created_at"`
 }
 
 type Quote struct {
@@ -50,6 +69,8 @@ type Quote struct {
 	CustomerID             bson.ObjectID  `bson:"customer_id" json:"customer_id"`
 	PickupLocation         GeoJSONPoint   `bson:"pickup_location" json:"pickup_location"`
 	DropoffLocation        GeoJSONPoint   `bson:"dropoff_location" json:"dropoff_location"`
+	PickupAddress          string         `bson:"pickup_address" json:"pickup_address"`
+	DropoffAddress         string         `bson:"dropoff_address" json:"dropoff_address"`
 	PackageCategory        string         `bson:"package_category" json:"package_category"`
 	WeightGrams            int            `bson:"weight_grams" json:"weight_grams"`
 	DeliverySpeed          string         `bson:"delivery_speed" json:"delivery_speed"`

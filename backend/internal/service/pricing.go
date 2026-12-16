@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,13 +19,13 @@ import (
 )
 
 type PricingService struct {
-	db *mongo.Database
+	db         *mongo.Database
 	httpClient *http.Client
 }
 
 func NewPricingService(db *mongo.Database) *PricingService {
 	return &PricingService{
-		db: db,
+		db:         db,
 		httpClient: &http.Client{Timeout: 3 * time.Second},
 	}
 }
@@ -74,39 +75,61 @@ func (s *PricingService) CalculateRoadDistanceAndDuration(lat1, lon1, lat2, lon2
 	return roadDistanceMeters, estimatedDurationMins
 }
 
-// CalculateFare computes breakdown strictly in integer paise
-func (s *PricingService) CalculateFare(distanceMeters float64, weightGrams int, speed string) (int64, int64, int64, int64, int64) {
-	baseFare := int64(4000) // ₹40.00
-	distanceCharge := int64(math.Round((distanceMeters / 1000.0) * 1200)) // ₹12.00 per km
-
-	weightKg := float64(weightGrams) / 1000.0
-	weightSurcharge := int64(math.Round(weightKg * 1000)) // ₹10.00 per kg
-
-	prioritySurcharge := int64(0)
-	if speed == "Priority" {
-		prioritySurcharge = int64(5000) // ₹50.00
+// CalculateFare computes pricing: Base Formula ((distance in km * 10) / 1.5) * Vehicle Multipliers:
+// 2-Wheeler -> 3.0x multiplier
+// Trucks & Tempo -> 1.0x multiplier
+// Express Priority -> 3.0x multiplier
+// Packers & Movers -> 4.0x multiplier
+func (s *PricingService) CalculateFare(distanceMeters float64, weightGrams int, speed string, vehicleType string) (int64, int64, int64, int64, int64) {
+	distKm := distanceMeters / 1000.0
+	if distKm < 0.1 {
+		distKm = 1.0 // minimum 1km
 	}
 
-	total := baseFare + distanceCharge + weightSurcharge + prioritySurcharge
+	baseRate := (distKm * 10.0) / 1.5
+	multiplier := 1.0
+	vLower := strings.ToLower(vehicleType)
+
+	if strings.Contains(vLower, "2-wheeler") || strings.Contains(vLower, "wheeler") {
+		multiplier = 3.0
+	} else if strings.Contains(vLower, "truck") || strings.Contains(vLower, "tempo") {
+		multiplier = 1.0
+	} else if strings.Contains(vLower, "express") || strings.Contains(vLower, "priority") || speed == "Priority" {
+		multiplier = 3.0
+	} else if strings.Contains(vLower, "packers") || strings.Contains(vLower, "movers") {
+		multiplier = 4.0
+	}
+
+	fareINR := baseRate * multiplier
+	total := int64(math.Round(fareINR * 100.0)) // Convert to paise
+	if total < 1000 {                           // minimum 10 INR (1000 paise)
+		total = 1000
+	}
+
+	baseFare := total
+	distanceCharge := int64(0)
+	weightSurcharge := int64(0)
+	prioritySurcharge := int64(0)
+
 	return baseFare, distanceCharge, weightSurcharge, prioritySurcharge, total
 }
 
-func (s *PricingService) GenerateQuote(ctx context.Context, customerID bson.ObjectID, pickup, dropoff models.GeoJSONPoint, category string, weightGrams int, speed string) (*models.Quote, error) {
+func (s *PricingService) GenerateQuote(ctx context.Context, customerID bson.ObjectID, pickup, dropoff models.GeoJSONPoint, pickupAddr, dropoffAddr, category string, vehicleType string, weightGrams int, speed string) (*models.Quote, error) {
 	if weightGrams <= 0 || weightGrams > 20000 {
 		return nil, errors.New("invalid weight: must be between 1g and 20kg (20000g)")
 	}
-	if category != "Documents" && category != "Small Parcel" && category != "Medium Box" && category != "Fragile Goods" {
-		return nil, errors.New("unsupported package category")
+	if category == "" {
+		category = "Small Parcel"
 	}
 	if speed != "Standard" && speed != "Priority" {
-		return nil, errors.New("unsupported delivery speed")
+		speed = "Standard"
 	}
 
 	lat1, lon1 := pickup.Coordinates[1], pickup.Coordinates[0]
 	lat2, lon2 := dropoff.Coordinates[1], dropoff.Coordinates[0]
 
 	distanceMeters, durationMins := s.CalculateRoadDistanceAndDuration(lat1, lon1, lat2, lon2)
-	base, dist, weightSur, prioritySur, total := s.CalculateFare(distanceMeters, weightGrams, speed)
+	base, dist, weightSur, prioritySur, total := s.CalculateFare(distanceMeters, weightGrams, speed, vehicleType)
 
 	quoteID := "quote_" + uuid.New().String()
 	now := time.Now()
@@ -116,6 +139,8 @@ func (s *PricingService) GenerateQuote(ctx context.Context, customerID bson.Obje
 		CustomerID:             customerID,
 		PickupLocation:         pickup,
 		DropoffLocation:        dropoff,
+		PickupAddress:          pickupAddr,
+		DropoffAddress:         dropoffAddr,
 		PackageCategory:        category,
 		WeightGrams:            weightGrams,
 		DeliverySpeed:          speed,
@@ -126,7 +151,7 @@ func (s *PricingService) GenerateQuote(ctx context.Context, customerID bson.Obje
 		WeightSurchargePaise:   weightSur,
 		PrioritySurchargePaise: prioritySur,
 		TotalFarePaise:         total,
-		PricingVersion:         "v2.1_alpha",
+		PricingVersion:         "v4.0_multipliers",
 		CreatedAt:              now,
 		ExpiresAt:              now.Add(10 * time.Minute),
 		Consumed:               false,

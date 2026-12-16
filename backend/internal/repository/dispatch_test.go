@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -13,21 +14,26 @@ import (
 )
 
 func TestConcurrentOrderClaim(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	client, err := mongo.Connect(options.Client().ApplyURI("mongodb://localhost:27017/swiftroute_test?directConnection=true"))
+	mongoURI := os.Getenv("MONGODB_URI")
+	if mongoURI == "" {
+		mongoURI = "mongodb+srv://personal1997rjs_db_user:HuvSC1OXPVOcazOL@cluster0.6nuvcvx.mongodb.net/swiftroute_test?retryWrites=true&w=majority"
+	}
+
+	client, err := mongo.Connect(options.Client().ApplyURI(mongoURI))
 	if err != nil {
 		t.Skip("Skipping test: MongoDB connection failed")
 		return
 	}
 
 	if err := client.Ping(ctx, nil); err != nil {
-		t.Skip("Skipping test: MongoDB not running locally")
+		t.Skip("Skipping test: MongoDB not reachable")
 		return
 	}
 
-	db := client.Database("swiftroute_test")
+	db := client.Database("swiftroute_test_dispatch")
 	defer db.Drop(ctx)
 
 	repo := NewRepository(db)
@@ -45,6 +51,8 @@ func TestConcurrentOrderClaim(t *testing.T) {
 			Coordinates: []float64{77.6245, 12.9352},
 		},
 		FarePaise: 15000,
+		Status:    "SEARCHING",
+		Version:   1,
 	}
 	if err := repo.CreateOrder(ctx, order); err != nil {
 		t.Fatalf("Failed to create order: %v", err)

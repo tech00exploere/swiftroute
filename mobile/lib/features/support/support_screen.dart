@@ -87,7 +87,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
             onPressed: () {
               setState(() => _submitted = true);
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Support ticket created successfully. Our team will review shortly.'), backgroundColor: AppTheme.successGreen),
+                const SnackBar(content: Text('Support ticket created successfully. Our team will review shortly.'), backgroundColor: Color(0xFF059669)),
               );
             },
             child: const Text('Submit Support Request'),
@@ -106,7 +106,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
           else
             Card(
               child: ListTile(
-                leading: const Icon(Icons.support_agent, color: AppTheme.deliveryOrange),
+                leading: const Icon(Icons.support_agent, color: AppTheme.obsidianslate),
                 title: Text(_selectedCategory),
                 subtitle: Text('Status: Under Review · Ticket #${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}'),
                 trailing: const Chip(label: Text('Open'), backgroundColor: Colors.orangeAccent),

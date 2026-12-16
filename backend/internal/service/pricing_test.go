@@ -39,7 +39,7 @@ func TestPricingCalculationAndQuoteFlow(t *testing.T) {
 	dropoff := models.GeoJSONPoint{Type: "Point", Coordinates: []float64{77.6245, 12.9352}}
 
 	// 1. Generate Quote
-	quote, err := svc.GenerateQuote(ctx, custID1, pickup, dropoff, "Small Parcel", 2000, "Standard")
+	quote, err := svc.GenerateQuote(ctx, custID1, pickup, dropoff, "Central Hub, M.G. Road", "Indiranagar 100ft Rd", "Small Parcel", "2-Wheeler", 2000, "Standard")
 	if err != nil {
 		t.Fatalf("Failed to generate quote: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestPricingCalculationAndQuoteFlow(t *testing.T) {
 	}
 
 	// 3. Attempt cross-customer quote consumption
-	quote2, err := svc.GenerateQuote(ctx, custID1, pickup, dropoff, "Documents", 1000, "Priority")
+	quote2, err := svc.GenerateQuote(ctx, custID1, pickup, dropoff, "Central Hub, M.G. Road", "Indiranagar 100ft Rd", "Documents", "Express Priority", 1000, "Priority")
 	if err != nil {
 		t.Fatalf("Failed to generate quote 2: %v", err)
 	}

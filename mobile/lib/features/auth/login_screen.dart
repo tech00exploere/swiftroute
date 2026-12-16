@@ -43,30 +43,41 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           _selectedRole,
         );
 
-    if (mounted && success) {
+    if (!mounted) return;
+    if (success) {
       if (_selectedRole == AppRole.customer) {
         context.go('/customer');
       } else {
         context.go('/courier');
       }
+    } else {
+      final err = ref.read(authProvider).error ?? 'Invalid email or password.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), backgroundColor: Colors.red),
+      );
     }
   }
 
   Future<void> _handleSignUp() async {
-    if (_nameController.text.isEmpty || _signupEmailController.text.isEmpty) {
+    if (_nameController.text.trim().isEmpty ||
+        _signupEmailController.text.trim().isEmpty ||
+        _signupPasswordController.text.length < 6) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please fill in your name and email address.')),
+        const SnackBar(content: Text('Please enter your name, email, and a password (min 6 characters).')),
       );
       return;
     }
 
-    final success = await ref.read(authProvider.notifier).login(
-          _signupEmailController.text,
-          _signupPasswordController.text,
-          _selectedRole,
+    final success = await ref.read(authProvider.notifier).register(
+          name: _nameController.text,
+          email: _signupEmailController.text,
+          phone: _phoneController.text,
+          password: _signupPasswordController.text,
+          selectedRole: _selectedRole,
         );
 
-    if (mounted && success) {
+    if (!mounted) return;
+    if (success) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Account created successfully! Welcome to SwiftRoute, ${_nameController.text}.'),
@@ -78,6 +89,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       } else {
         context.go('/courier');
       }
+    } else {
+      final err = ref.read(authProvider).error ?? 'Unable to create account.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), backgroundColor: Colors.red),
+      );
     }
   }
 
@@ -147,27 +163,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    color: brandBlue.withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: const Icon(Icons.bolt_rounded, color: Color(0xFF38BDF8), size: 24),
+                            Flexible(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Image.asset(
+                                  'assets/images/logo.png',
+                                  height: 30,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (context, error, stackTrace) {
+                                    return const Text('SwiftRoute', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.5), overflow: TextOverflow.ellipsis);
+                                  },
                                 ),
-                                const SizedBox(width: 10),
-                                const Text('SwiftRoute', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
-                              ],
+                              ),
                             ),
+                            const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                               decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.1),
+                                color: Colors.white.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: const Text('Bangalore ⚡', style: TextStyle(color: Color(0xFF38BDF8), fontSize: 11, fontWeight: FontWeight.bold)),
+                              child: const Text('Live Dispatch ⚡', style: TextStyle(color: Color(0xFF38BDF8), fontSize: 11, fontWeight: FontWeight.bold)),
                             ),
                           ],
                         ),

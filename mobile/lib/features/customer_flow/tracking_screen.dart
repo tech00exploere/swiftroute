@@ -1,99 +1,239 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
+import '../../core/location/route_service.dart';
+import '../../core/network/dio_client.dart';
+import '../../core/websocket/ws_manager.dart';
+import '../../features/auth/auth_controller.dart';
+import '../../widgets/live_delivery_map.dart';
 
 final trackingStateProvider = StateNotifierProvider.family<TrackingNotifier, TrackingState, String>(
-  (ref, orderId) => TrackingNotifier(orderId),
+  (ref, orderId) {
+    final auth = ref.read(authProvider);
+    return TrackingNotifier(orderId, userId: auth.userId, token: auth.token);
+  },
 );
 
 class TrackingState {
   final int stage; // 0: Searching, 1: Courier Assigned, 2: Picked Up, 3: Delivered
   final String etaText;
   final LatLng courierPos;
+  final double courierHeading;
+  final LatLng pickupPos;
+  final LatLng dropoffPos;
   final bool isWsConnected;
+  final List<LatLng> roadRoutePoints;
+  final String courierName;
+  final String courierVehicle;
+  final String courierPhone;
+  final String courierRating;
+  final String pickupOtp;
+  final String dropoffOtp;
 
   TrackingState({
     required this.stage,
     required this.etaText,
     required this.courierPos,
+    this.courierHeading = 0.0,
+    required this.pickupPos,
+    required this.dropoffPos,
     required this.isWsConnected,
+    this.roadRoutePoints = const [],
+    this.courierName = 'Searching for Partner...',
+    this.courierVehicle = 'Nearby Dispatch Radius',
+    this.courierPhone = '',
+    this.courierRating = 'Verified Partner',
+    this.pickupOtp = '----',
+    this.dropoffOtp = '----',
   });
 
   TrackingState copyWith({
     int? stage,
     String? etaText,
     LatLng? courierPos,
+    double? courierHeading,
+    LatLng? pickupPos,
+    LatLng? dropoffPos,
     bool? isWsConnected,
+    List<LatLng>? roadRoutePoints,
+    String? courierName,
+    String? courierVehicle,
+    String? courierPhone,
+    String? courierRating,
+    String? pickupOtp,
+    String? dropoffOtp,
   }) {
     return TrackingState(
       stage: stage ?? this.stage,
       etaText: etaText ?? this.etaText,
       courierPos: courierPos ?? this.courierPos,
+      courierHeading: courierHeading ?? this.courierHeading,
+      pickupPos: pickupPos ?? this.pickupPos,
+      dropoffPos: dropoffPos ?? this.dropoffPos,
       isWsConnected: isWsConnected ?? this.isWsConnected,
+      roadRoutePoints: roadRoutePoints ?? this.roadRoutePoints,
+      courierName: courierName ?? this.courierName,
+      courierVehicle: courierVehicle ?? this.courierVehicle,
+      courierPhone: courierPhone ?? this.courierPhone,
+      courierRating: courierRating ?? this.courierRating,
+      pickupOtp: pickupOtp ?? this.pickupOtp,
+      dropoffOtp: dropoffOtp ?? this.dropoffOtp,
     );
   }
 }
 
 class TrackingNotifier extends StateNotifier<TrackingState> {
   final String orderId;
+  final String userId;
+  final String? token;
   StreamSubscription? _wsSub;
+  StreamSubscription? _connSub;
+  final WebSocketManager _wsManager = WebSocketManager();
+  final RouteService _routeService = RouteService();
+  DateTime? _lastRouteRefresh;
 
-  static final LatLng pickupPoint = LatLng(12.9716, 77.5946);
-  static final LatLng midPoint = LatLng(12.9534, 77.6095);
-  static final LatLng dropoffPoint = LatLng(12.9352, 77.6245);
-
-  TrackingNotifier(this.orderId)
+  TrackingNotifier(this.orderId, {this.userId = '', this.token})
       : super(TrackingState(
-          stage: 1,
-          etaText: '14 mins',
-          courierPos: LatLng(12.9716, 77.5946),
+          stage: 0,
+          etaText: 'Searching...',
+          courierPos: const LatLng(0, 0),
+          pickupPos: const LatLng(0, 0),
+          dropoffPos: const LatLng(0, 0),
           isWsConnected: false,
-        ));
-
-  void advanceStageSimulated() {
-    final nextStage = (state.stage + 1) % 4;
-    advanceToStage(nextStage);
+        )) {
+    _fetchOrderDetails();
+    _initWebSocket();
   }
 
-  void advanceToStage(int nextStage) {
-    String eta;
-    LatLng newPos;
-
-    switch (nextStage) {
-      case 0:
-        eta = 'Searching...';
-        newPos = pickupPoint;
-        break;
-      case 1:
-        eta = '14 mins';
-        newPos = pickupPoint;
-        break;
-      case 2:
-        eta = '8 mins';
-        newPos = midPoint;
-        break;
-      case 3:
-        eta = 'Delivered';
-        newPos = dropoffPoint;
-        break;
-      default:
-        eta = '14 mins';
-        newPos = pickupPoint;
-    }
-
-    state = state.copyWith(
-      stage: nextStage,
-      etaText: eta,
-      courierPos: newPos,
+  Future<void> _fetchOSRMRoute(LatLng origin, LatLng destination) async {
+    final route = await _routeService.fetchRoadRoute(
+      origin: origin,
+      destination: destination,
     );
+    if (route != null && route.points.isNotEmpty) {
+      final mins = (route.durationSeconds / 60).round();
+      state = state.copyWith(
+        roadRoutePoints: route.points,
+        etaText: '$mins mins',
+      );
+    }
+  }
+
+  Future<void> _fetchOrderDetails() async {
+    try {
+      final dio = DioClient().dio;
+      final response = await dio.get('/orders/$orderId');
+      if (response.statusCode == 200 && response.data['order'] != null) {
+        final order = response.data['order'];
+        final status = (order['status'] as String?) ?? 'SEARCHING';
+        final pOtp = (order['pickup_otp'] as String?) ?? '----';
+        final dOtp = (order['dropoff_otp'] as String?) ?? '----';
+
+        final pCoords = order['pickup_location']?['coordinates'] as List?;
+        final dCoords = order['dropoff_location']?['coordinates'] as List?;
+
+        LatLng pPos = state.pickupPos;
+        LatLng dPos = state.dropoffPos;
+
+        if (pCoords != null && pCoords.length >= 2) {
+          pPos = LatLng((pCoords[1] as num).toDouble(), (pCoords[0] as num).toDouble());
+        }
+        if (dCoords != null && dCoords.length >= 2) {
+          dPos = LatLng((dCoords[1] as num).toDouble(), (dCoords[0] as num).toDouble());
+        }
+
+        int targetStage = 0;
+        if (status == 'ASSIGNED' || status == 'ACCEPTED') targetStage = 1;
+        if (status == 'PICKED_UP' || status == 'IN_TRANSIT') targetStage = 2;
+        if (status == 'DELIVERED') targetStage = 3;
+
+        final courierData = order['courier'] as Map<String, dynamic>?;
+        final cName = courierData?['name'] as String? ?? (targetStage > 0 ? 'Courier Assigned' : 'Searching for Partner...');
+        final cVehicle = courierData?['vehicle'] as String? ?? (targetStage > 0 ? 'Live Fleet Partner' : 'Nearby 5km Fleet');
+        final cPhone = courierData?['phone'] as String? ?? '';
+
+        state = state.copyWith(
+          stage: targetStage,
+          pickupPos: pPos,
+          dropoffPos: dPos,
+          courierPos: targetStage == 0 ? pPos : state.courierPos,
+          pickupOtp: pOtp,
+          dropoffOtp: dOtp,
+          courierName: cName,
+          courierVehicle: cVehicle,
+          courierPhone: cPhone,
+        );
+
+        _fetchOSRMRoute(pPos, dPos);
+      }
+    } catch (_) {}
+  }
+
+  void _initWebSocket() {
+    _wsManager.connect(
+      userId: userId.isNotEmpty ? userId : 'customer',
+      role: 'CUSTOMER',
+      token: token,
+      initialRoom: orderId,
+    );
+
+    _connSub = _wsManager.connectionState.listen((connected) {
+      state = state.copyWith(isWsConnected: connected);
+    });
+
+    _wsSub = _wsManager.messages.listen((msg) {
+      final type = msg['type'] as String?;
+      if (type == 'gps_update') {
+        final lat = (msg['lat'] as num?)?.toDouble();
+        final lng = (msg['lng'] as num?)?.toDouble();
+        final heading = (msg['heading'] as num?)?.toDouble() ?? state.courierHeading;
+        if (lat != null && lng != null) {
+          final newPos = LatLng(lat, lng);
+          state = state.copyWith(courierPos: newPos, courierHeading: heading);
+          _maybeRefreshLiveRouteAndETA(newPos);
+        }
+      } else if (type == 'order_assigned' || type == 'order_accepted') {
+        _fetchOrderDetails();
+      } else if (type == 'pickup_verified' || type == 'PICKED_UP') {
+        state = state.copyWith(stage: 2);
+        _lastRouteRefresh = null;
+        _maybeRefreshLiveRouteAndETA(state.courierPos);
+      } else if (type == 'delivery_completed' || type == 'DELIVERED') {
+        state = state.copyWith(stage: 3, etaText: 'Delivered');
+      } else if (type == 'delivery_event') {
+        final status = msg['status'] as String?;
+        if (status == 'PICKED_UP') {
+          state = state.copyWith(stage: 2);
+          _lastRouteRefresh = null;
+          _maybeRefreshLiveRouteAndETA(state.courierPos);
+        }
+        if (status == 'DELIVERED') state = state.copyWith(stage: 3, etaText: 'Delivered');
+      }
+    });
+  }
+
+  void _maybeRefreshLiveRouteAndETA(LatLng courierPos) {
+    if (courierPos.latitude == 0 || courierPos.longitude == 0) return;
+    if (state.stage == 0 || state.stage >= 3) return;
+
+    final now = DateTime.now();
+    if (_lastRouteRefresh != null && now.difference(_lastRouteRefresh!).inSeconds < 12) {
+      return;
+    }
+    _lastRouteRefresh = now;
+
+    final target = state.stage == 1 ? state.pickupPos : state.dropoffPos;
+    if (target.latitude != 0 && target.longitude != 0) {
+      _fetchOSRMRoute(courierPos, target);
+    }
   }
 
   @override
   void dispose() {
     _wsSub?.cancel();
+    _connSub?.cancel();
     super.dispose();
   }
 }
@@ -108,22 +248,12 @@ class TrackingScreen extends ConsumerWidget {
     const brandBlue = Color(0xFF1D4ED8);
     const bgSoft = Color(0xFFF1F5F9);
     final trackingState = ref.watch(trackingStateProvider(orderId));
-    final notifier = ref.read(trackingStateProvider(orderId).notifier);
-
-    final pickupPoint = TrackingNotifier.pickupPoint;
-    final dropoffPoint = TrackingNotifier.dropoffPoint;
-
-    final routePolyline = [
-      pickupPoint,
-      TrackingNotifier.midPoint,
-      dropoffPoint,
-    ];
 
     final stageTitles = [
-      'Searching',
-      'Courier Assigned',
+      'Searching for Nearby Partner',
+      'Courier Partner Assigned',
       'Picked Up (In Transit)',
-      'Delivered',
+      'Delivered Successfully',
     ];
 
     return Scaffold(
@@ -246,38 +376,14 @@ class TrackingScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 14),
 
-                        // Simulation Pill for Portfolio Demo
+                        // Live WebSocket Connection Status Badge
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Flexible(
-                              child: Text(
-                                trackingState.isWsConnected ? '🟢 Live WebSocket Stream' : '🟡 Simulated Telemetry',
-                                style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            InkWell(
-                              key: const Key('simulate_next_stage_btn'),
-                              onTap: notifier.advanceStageSimulated,
-                              borderRadius: BorderRadius.circular(12),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Colors.amber.shade400.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: Colors.amber.shade300, width: 1),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.bolt_rounded, color: Colors.amber, size: 14),
-                                    SizedBox(width: 4),
-                                    Text('Simulate Next Stage', style: TextStyle(color: Colors.amber, fontSize: 11, fontWeight: FontWeight.bold)),
-                                  ],
-                                ),
-                              ),
+                            Text(
+                              trackingState.isWsConnected ? '🟢 Live WebSocket Stream Connected' : '🟡 Connecting Telemetry Stream...',
+                              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
@@ -286,7 +392,7 @@ class TrackingScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 16),
 
-                  // 2. Interactive Route Map (flutter_map)
+                  // 2. Turn-by-Turn OSRM Interactive Route Map (Geoapify Tiles)
                   Container(
                     height: 250,
                     decoration: BoxDecoration(
@@ -302,65 +408,19 @@ class TrackingScreen extends ConsumerWidget {
                     ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(20),
-                      child: FlutterMap(
-                        options: MapOptions(
-                          initialCenter: LatLng(12.9534, 77.6095),
-                          initialZoom: 12.5,
-                        ),
-                        children: [
-                          TileLayer(
-                            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                            userAgentPackageName: 'com.swiftroute.app',
-                          ),
-                          PolylineLayer(
-                            polylines: [
-                              Polyline(
-                                points: routePolyline,
-                                strokeWidth: 4.0,
-                                color: brandBlue,
-                              ),
-                            ],
-                          ),
-                          MarkerLayer(
-                            markers: [
-                              // Pickup Marker
-                              Marker(
-                                point: pickupPoint,
-                                width: 36,
-                                height: 36,
-                                child: const Icon(Icons.location_pin, color: Color(0xFF10B981), size: 36),
-                              ),
-                              // Dropoff Marker
-                              Marker(
-                                point: dropoffPoint,
-                                width: 36,
-                                height: 36,
-                                child: const Icon(Icons.location_pin, color: Color(0xFFEF4444), size: 36),
-                              ),
-                              // Moving Courier Marker
-                              Marker(
-                                point: trackingState.courierPos,
-                                width: 42,
-                                height: 42,
-                                child: Container(
-                                  padding: const EdgeInsets.all(6),
-                                  decoration: const BoxDecoration(
-                                    color: brandBlue,
-                                    shape: BoxShape.circle,
-                                    boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 6)],
-                                  ),
-                                  child: const Icon(Icons.two_wheeler, color: Colors.white, size: 22),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                      child: LiveDeliveryMap(
+                        courierLocation: trackingState.courierPos,
+                        courierHeading: trackingState.courierHeading,
+                        destinationLocation: trackingState.stage == 1
+                            ? trackingState.pickupPos
+                            : trackingState.dropoffPos,
+                        routePoints: trackingState.roadRoutePoints,
                       ),
                     ),
                   ),
                   const SizedBox(height: 16),
 
-                  // 3. Courier Partner Profile Card
+                  // 3. Dynamic Courier Partner Profile Card
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -380,21 +440,22 @@ class TrackingScreen extends ConsumerWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Row(
+                              Row(
                                 children: [
                                   Flexible(
                                     child: Text(
-                                      'Rajesh Kumar',
-                                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                                      trackingState.courierName,
+                                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
-                                  SizedBox(width: 6),
-                                  Icon(Icons.verified, color: Color(0xFF10B981), size: 16),
+                                  const SizedBox(width: 6),
+                                  if (trackingState.stage > 0)
+                                    const Icon(Icons.verified, color: Color(0xFF10B981), size: 16),
                                 ],
                               ),
                               const SizedBox(height: 2),
-                              const Text('Honda Activa · KA-01-HQ-8821', style: TextStyle(color: Color(0xFF64748B), fontSize: 12), overflow: TextOverflow.ellipsis),
+                              Text(trackingState.courierVehicle, style: const TextStyle(color: Color(0xFF64748B), fontSize: 12), overflow: TextOverflow.ellipsis),
                               const SizedBox(height: 4),
                               Row(
                                 children: [
@@ -402,7 +463,7 @@ class TrackingScreen extends ConsumerWidget {
                                   const SizedBox(width: 4),
                                   Flexible(
                                     child: Text(
-                                      '4.9 (1,420 deliveries)',
+                                      trackingState.courierRating,
                                       style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: Colors.grey.shade700),
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -415,7 +476,7 @@ class TrackingScreen extends ConsumerWidget {
                         IconButton(
                           onPressed: () {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Calling courier partner (+91 98765 43210)...'), backgroundColor: Color(0xFF10B981)),
+                              SnackBar(content: Text('Calling courier partner (${trackingState.courierPhone})...'), backgroundColor: const Color(0xFF10B981)),
                             );
                           },
                           icon: const Icon(Icons.phone_in_talk, color: Color(0xFF10B981)),
@@ -436,13 +497,17 @@ class TrackingScreen extends ConsumerWidget {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Delivery Verification OTP', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF1E3A8A)), overflow: TextOverflow.ellipsis),
-                              SizedBox(height: 2),
-                              Text('Share with courier upon receipt', style: TextStyle(color: Color(0xFF3B82F6), fontSize: 11), overflow: TextOverflow.ellipsis),
+                              Text(
+                                trackingState.stage >= 2 ? 'Drop-Off Verification OTP' : 'Pickup Verification OTP',
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF1E3A8A)),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 2),
+                              const Text('Share with courier upon receipt', style: TextStyle(color: Color(0xFF3B82F6), fontSize: 11), overflow: TextOverflow.ellipsis),
                             ],
                           ),
                         ),
@@ -452,14 +517,17 @@ class TrackingScreen extends ConsumerWidget {
                             color: brandBlue,
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Text('4892', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold, letterSpacing: 4)),
+                          child: Text(
+                            trackingState.stage >= 2 ? trackingState.dropoffOtp : trackingState.pickupOtp,
+                            style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold, letterSpacing: 4),
+                          ),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 20),
 
-                  // Back to Home Button
+                  // Back to Customer Home Button
                   SizedBox(
                     width: double.infinity,
                     height: 50,

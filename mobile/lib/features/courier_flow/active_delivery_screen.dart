@@ -1,10 +1,18 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:swiftroute/core/location/location_service.dart';
+import 'package:swiftroute/core/location/route_service.dart';
+import 'package:swiftroute/core/network/dio_client.dart';
+import 'package:swiftroute/core/theme/app_theme.dart';
+import 'package:swiftroute/core/websocket/ws_manager.dart';
 import 'package:swiftroute/features/courier_flow/outbox_sync_controller.dart';
+import 'package:swiftroute/widgets/live_delivery_map.dart';
 
 class ActiveDeliveryScreen extends ConsumerStatefulWidget {
-  const ActiveDeliveryScreen({super.key, this.activeOrderId = "650123456789012345678901"});
+  const ActiveDeliveryScreen({super.key, this.activeOrderId});
 
   final String? activeOrderId;
 
@@ -15,28 +23,268 @@ class ActiveDeliveryScreen extends ConsumerStatefulWidget {
 class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
   String _workflowStage = 'NAVIGATE_TO_PICKUP'; // NAVIGATE_TO_PICKUP, CONFIRM_PICKUP, IN_TRANSIT, COMPLETE_DELIVERY
   final TextEditingController _otpController = TextEditingController();
+  final TextEditingController _dropoffOtpController = TextEditingController();
+  bool _isLoading = true;
+  bool _isSubmitting = false;
   bool _isUploadingProof = false;
   String? _proofPath;
 
+  List<Map<String, dynamic>> _activeJobs = [];
+  int _selectedJobIndex = 0;
+
+  Map<String, dynamic>? get _activeJobOrder =>
+      (_activeJobs.isNotEmpty && _selectedJobIndex < _activeJobs.length)
+          ? _activeJobs[_selectedJobIndex]
+          : null;
+
+  final LocationService _locationService = LocationService();
+  final RouteService _routeService = RouteService();
+  LatLng _courierPos = const LatLng(0, 0);
+  double _courierHeading = 0.0;
+  LatLng _pickupPos = const LatLng(0, 0);
+  LatLng _dropoffPos = const LatLng(0, 0);
+  List<LatLng> _routePoints = [];
+  String _liveEtaText = '';
+  DateTime? _lastRouteFetch;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchActiveJob();
+  }
+
+  void _selectJob(int index) {
+    if (index < 0 || index >= _activeJobs.length) return;
+    final orderData = _activeJobs[index];
+    final status = (orderData['status'] as String?) ?? 'ASSIGNED';
+
+    String stage = 'NAVIGATE_TO_PICKUP';
+    if (status == 'PICKED_UP' || status == 'IN_TRANSIT') {
+      stage = 'IN_TRANSIT';
+    }
+
+    LatLng pPos = const LatLng(0, 0);
+    LatLng dPos = const LatLng(0, 0);
+    final pCoords = orderData['pickup_location']?['coordinates'] as List?;
+    final dCoords = orderData['dropoff_location']?['coordinates'] as List?;
+    if (pCoords != null && pCoords.length >= 2) {
+      pPos = LatLng((pCoords[1] as num).toDouble(), (pCoords[0] as num).toDouble());
+    }
+    if (dCoords != null && dCoords.length >= 2) {
+      dPos = LatLng((dCoords[1] as num).toDouble(), (dCoords[0] as num).toDouble());
+    }
+
+    setState(() {
+      _selectedJobIndex = index;
+      _workflowStage = stage;
+      _pickupPos = pPos;
+      _dropoffPos = dPos;
+      _routePoints = [];
+      _liveEtaText = '';
+      _lastRouteFetch = null;
+      _proofPath = null;
+      _otpController.clear();
+      _dropoffOtpController.clear();
+    });
+    _refreshRouteForCurrentStage();
+  }
+
+  Future<void> _fetchActiveJob() async {
+    setState(() => _isLoading = true);
+    try {
+      final dio = DioClient().dio;
+      final response = await dio.get('/courier/active-job');
+      if (response.statusCode == 200) {
+        final rawOrders = response.data['orders'] as List?;
+        final parsed = rawOrders != null
+            ? rawOrders.map((e) => Map<String, dynamic>.from(e as Map)).toList()
+            : (response.data['order'] != null
+                ? [Map<String, dynamic>.from(response.data['order'] as Map)]
+                : <Map<String, dynamic>>[]);
+
+        if (parsed.isNotEmpty) {
+          if (mounted) {
+            setState(() {
+              _activeJobs = parsed;
+              _isLoading = false;
+            });
+            _selectJob(_selectedJobIndex.clamp(0, parsed.length - 1));
+          }
+          _startGPSTelemetry();
+          return;
+        }
+      }
+    } catch (_) {}
+
+    if (mounted) {
+      setState(() {
+        _activeJobs = [];
+        _selectedJobIndex = 0;
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _refreshRouteForCurrentStage() async {
+    final target = (_workflowStage == 'IN_TRANSIT' || _workflowStage == 'COMPLETE_DELIVERY')
+        ? _dropoffPos
+        : _pickupPos;
+    final origin = _courierPos.latitude != 0 ? _courierPos : _pickupPos;
+    if (origin.latitude == 0 || target.latitude == 0) return;
+
+    final now = DateTime.now();
+    if (_lastRouteFetch != null && now.difference(_lastRouteFetch!).inSeconds < 12) {
+      return;
+    }
+    _lastRouteFetch = now;
+
+    final route = await _routeService.fetchRoadRoute(origin: origin, destination: target);
+    if (route != null && route.points.isNotEmpty && mounted) {
+      final mins = (route.durationSeconds / 60).round();
+      setState(() {
+        _routePoints = route.points;
+        _liveEtaText = '$mins mins away';
+      });
+    }
+  }
+
+  void _startGPSTelemetry() {
+    if (_activeJobs.isEmpty) return;
+    final primaryOrderId = _activeJobOrder?['id'] as String? ?? '';
+    final vehicleType = _activeJobOrder?['package_type'] as String? ?? '2-Wheeler';
+    if (primaryOrderId.isEmpty) return;
+
+    _locationService.startLiveTracking(
+      orderId: primaryOrderId,
+      onUpdate: (pos, heading) {
+        if (!mounted || _activeJobs.isEmpty) return;
+        setState(() {
+          _courierPos = pos;
+          _courierHeading = heading;
+        });
+        _refreshRouteForCurrentStage();
+
+        final activeIds = _activeJobs
+            .map((j) => j['id'] as String? ?? '')
+            .where((id) => id.isNotEmpty)
+            .toList();
+
+        for (final oid in activeIds) {
+          WebSocketManager().sendGPSUpdate(
+            orderId: oid,
+            lat: pos.latitude,
+            lng: pos.longitude,
+            heading: heading,
+          );
+        }
+        if (activeIds.isNotEmpty) {
+          DioClient().dio.post('/courier/telemetry', data: {
+            'order_ids': activeIds,
+            'vehicle_type': vehicleType,
+            'lat': pos.latitude,
+            'lng': pos.longitude,
+            'heading': heading,
+          }).catchError((_) {});
+        }
+      },
+    );
+  }
+
+  void _stopGPSTelemetry() {
+    _locationService.stopTracking();
+  }
+
   @override
   void dispose() {
+    _stopGPSTelemetry();
     _otpController.dispose();
+    _dropoffOtpController.dispose();
     super.dispose();
   }
 
+  Future<void> _verifyPickupOTP() async {
+    if (_activeJobOrder == null) return;
+    final orderId = _activeJobOrder!['id'] as String;
+    final otp = _otpController.text.trim();
+    if (otp.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter the Pickup OTP from the sender.'), backgroundColor: Colors.red),
+      );
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
+    try {
+      await DioClient().dio.post('/deliveries/$orderId/pickup/verify', data: {'otp': otp});
+      if (!mounted) return;
+      setState(() {
+        _activeJobs[_selectedJobIndex]['status'] = 'PICKED_UP';
+        _workflowStage = 'IN_TRANSIT';
+        _isSubmitting = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pickup OTP verified! Package is now In Transit.'), backgroundColor: Color(0xFF059669)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Invalid Pickup OTP. Please check with the sender.'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _verifyDropoffAndComplete() async {
+    if (_activeJobOrder == null) return;
+    final orderId = _activeJobOrder!['id'] as String;
+    final otp = _dropoffOtpController.text.trim();
+    if (otp.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter the Dropoff OTP from the recipient.'), backgroundColor: Colors.red),
+      );
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
+    try {
+      await DioClient().dio.post('/deliveries/$orderId/dropoff/verify', data: {'otp': otp});
+      if (!mounted) return;
+      final payout = (_activeJobOrder!['courier_payout'] as num?)?.toDouble() ?? 0.0;
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Delivery completed! Payout ₹${payout.toStringAsFixed(2)} credited to wallet.'),
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
+      await _fetchActiveJob();
+      if (_activeJobs.isEmpty && mounted) {
+        context.go('/courier');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Invalid Dropoff OTP. Please verify with recipient.'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
   Future<void> _advanceMilestone(String nextStage) async {
-    if (!mounted) return;
+    if (!mounted || _activeJobOrder == null) return;
+    final orderId = _activeJobOrder!['id'] as String;
+
     setState(() => _workflowStage = nextStage);
 
     final payload = {
-      "endpoint": '/deliveries/${widget.activeOrderId ?? "650123456789012345678901"}/events',
-      "delivery_id": widget.activeOrderId ?? "650123456789012345678901",
+      "endpoint": '/deliveries/$orderId/events',
+      "delivery_id": orderId,
       "event_type": nextStage,
       "timestamp": DateTime.now().toIso8601String(),
     };
 
     await ref.read(outboxSyncControllerProvider.notifier).queueDeliveryEvent(
-          widget.activeOrderId ?? "650123456789012345678901",
+          orderId,
           nextStage,
           payload,
         );
@@ -44,266 +292,374 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Milestone updated to ${nextStage.replaceAll('_', ' ')} (Queued/Synced via Drift)'),
+          content: Text('Milestone updated to ${nextStage.replaceAll('_', ' ')}'),
           backgroundColor: const Color(0xFF059669),
         ),
       );
     }
   }
 
-  void _simulateCameraCapture() {
-    setState(() => _isUploadingProof = true);
-    Future.delayed(const Duration(seconds: 1), () {
-      if (!mounted) return;
-      setState(() {
-        _isUploadingProof = false;
-        _proofPath = './storage/proofs/delivery_proof_${DateTime.now().millisecondsSinceEpoch}.jpg';
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Delivery proof photo captured & attached successfully.'), backgroundColor: Color(0xFF059669)),
-      );
+  void _confirmDeliveryProof() {
+    setState(() {
+      _isUploadingProof = false;
+      _proofPath = 'proof_confirmed_${DateTime.now().millisecondsSinceEpoch}';
     });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Delivery handover proof confirmed.'), backgroundColor: Color(0xFF059669)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    const brandBlue = Color(0xFF1D4ED8);
-    const bgSoft = Color(0xFFF1F5F9);
-    final String activeId = widget.activeOrderId ?? "650123456789012345678901";
-
     return Center(
       child: Container(
         constraints: const BoxConstraints(maxWidth: 440),
         decoration: BoxDecoration(
-          color: bgSoft,
+          color: AppTheme.canvasBg,
           borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-            ),
-          ],
+          boxShadow: const [AppTheme.cardShadow],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(24),
           child: Scaffold(
-            backgroundColor: bgSoft,
+            backgroundColor: AppTheme.canvasBg,
             appBar: AppBar(
-              title: Text('Active Delivery #${activeId.substring(0, 8)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF0F172A))),
+              title: const Text('Active Delivery Job', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.textDark)),
               backgroundColor: Colors.white,
               elevation: 0,
             ),
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Active Job Header Card
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF0F172A).withValues(alpha: 0.18),
-                          blurRadius: 18,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            body: _isLoading
+                ? const Center(child: CircularProgressIndicator(color: AppTheme.obsidianslate))
+                : (_activeJobOrder == null
+                    ? SingleChildScrollView(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
                           children: [
-                            Text('Active Job #${activeId.substring(0, 8)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                            const SizedBox(height: 40),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              padding: const EdgeInsets.all(20),
+                              decoration: const BoxDecoration(color: AppTheme.statusDeliveredBg, shape: BoxShape.circle),
+                              child: const Icon(Icons.check_circle_outline_rounded, size: 54, color: AppTheme.statusDeliveredText),
+                            ),
+                            const SizedBox(height: 16),
+                            const Text('No Active Delivery', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
+                            const SizedBox(height: 6),
+                            const Text('All claimed jobs are complete. Return to the Radar to accept new dispatches.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textMuted, fontSize: 13)),
+                            const SizedBox(height: 24),
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                onPressed: () => context.go('/courier'),
+                                icon: const Icon(Icons.radar_rounded),
+                                label: const Text('Return to Courier Radar', style: TextStyle(fontWeight: FontWeight.bold)),
+                                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.obsidianslate, foregroundColor: Colors.white),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : SingleChildScrollView(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (_activeJobs.length > 1) ...[
+                              const Text(
+                                'DELIVERY BATCH',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textMuted, letterSpacing: 0.6),
+                              ),
+                              const SizedBox(height: 8),
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: List.generate(_activeJobs.length, (idx) {
+                                    final job = _activeJobs[idx];
+                                    final isSelected = idx == _selectedJobIndex;
+                                    final jId = (job['id'] as String?) ?? '';
+                                    final shortId = jId.length > 6 ? jId.substring(0, 6) : jId;
+                                    final pkg = (job['package_type'] as String?) ?? 'Parcel';
+                                    return GestureDetector(
+                                      onTap: () => _selectJob(idx),
+                                      child: Container(
+                                        margin: const EdgeInsets.only(right: 8),
+                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                        decoration: BoxDecoration(
+                                          color: isSelected ? AppTheme.obsidianslate : Colors.white,
+                                          borderRadius: BorderRadius.circular(12),
+                                          border: Border.all(
+                                            color: isSelected ? AppTheme.warmAmber : AppTheme.borderSubtle,
+                                            width: isSelected ? 1.5 : 1,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'Parcel ${idx + 1} (#$shortId) • $pkg',
+                                          style: TextStyle(
+                                            color: isSelected ? Colors.white : AppTheme.textDark,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+
+                            // Active Job Header Card
+                            Container(
+                              padding: const EdgeInsets.all(20),
                               decoration: BoxDecoration(
-                                color: _workflowStage == 'COMPLETE_DELIVERY' ? const Color(0xFF059669) : brandBlue,
-                                borderRadius: BorderRadius.circular(10),
+                                color: AppTheme.obsidianslate,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: AppTheme.warmAmber.withValues(alpha: 0.6)),
+                                boxShadow: const [AppTheme.cardShadow],
                               ),
-                              child: Text(
-                                _workflowStage.replaceAll('_', ' '),
-                                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          'Active Job #${(_activeJobOrder!['id'] as String).substring(0, 8)}',
+                                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                          decoration: BoxDecoration(
+                                            color: _workflowStage == 'COMPLETE_DELIVERY' ? const Color(0xFF059669) : AppTheme.warmAmber,
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                          child: Text(
+                                            _workflowStage.replaceAll('_', ' '),
+                                            style: TextStyle(color: _workflowStage == 'COMPLETE_DELIVERY' ? Colors.white : AppTheme.obsidianslate, fontSize: 11, fontWeight: FontWeight.bold),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.circle, color: Color(0xFF10B981), size: 12),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Pickup: ${(_activeJobOrder!['pickup_address'] as String?)?.isNotEmpty == true ? _activeJobOrder!['pickup_address'] : "Pickup Location"}',
+                                          style: const TextStyle(color: Colors.white70, fontSize: 13),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.location_on, color: AppTheme.warmAmber, size: 14),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Drop-off: ${(_activeJobOrder!['dropoff_address'] as String?)?.isNotEmpty == true ? _activeJobOrder!['dropoff_address'] : "Dropoff Location"}',
+                                          style: const TextStyle(color: Colors.white70, fontSize: 13),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        'Net Payout: ₹${((_activeJobOrder!['courier_payout'] as num?)?.toDouble() ?? 0.0).toStringAsFixed(2)}',
+                                        style: const TextStyle(color: Color(0xFF34D399), fontWeight: FontWeight.bold, fontSize: 14),
+                                      ),
+                                      if (_liveEtaText.isNotEmpty)
+                                        Text(
+                                          _liveEtaText,
+                                          style: const TextStyle(color: AppTheme.warmAmber, fontWeight: FontWeight.bold, fontSize: 12),
+                                        ),
+                                    ],
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        const Row(
-                          children: [
-                            Icon(Icons.circle, color: Color(0xFF10B981), size: 12),
-                            SizedBox(width: 8),
-                            Expanded(child: Text('Pickup: Central Hub, M.G. Road', style: TextStyle(color: Colors.white70, fontSize: 13), overflow: TextOverflow.ellipsis)),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        const Row(
-                          children: [
-                            Icon(Icons.location_on, color: Color(0xFFEF4444), size: 14),
-                            SizedBox(width: 8),
-                            Expanded(child: Text('Drop-off: Indiranagar 100ft Rd', style: TextStyle(color: Colors.white70, fontSize: 13), overflow: TextOverflow.ellipsis)),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
+                            const SizedBox(height: 14),
 
-                  // Workflow Stage Step Details Card
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.04),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (_workflowStage == 'NAVIGATE_TO_PICKUP') ...[
-                          const Text('Stage 1: Navigate to Pickup Location', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F172A))),
-                          const SizedBox(height: 8),
-                          const Text('Sender: Priyanshu Sharma (+91 98765 43210)\nAddress: Central Hub, M.G. Road, Bangalore\nDistance: 1.2 km away (4 mins)', style: TextStyle(color: Color(0xFF64748B), height: 1.4)),
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: ElevatedButton.icon(
-                              onPressed: () => _advanceMilestone('CONFIRM_PICKUP'),
-                              icon: const Icon(Icons.pin_drop),
-                              label: const Text('Arrived at Pickup — Confirm OTP', style: TextStyle(fontWeight: FontWeight.bold)),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: brandBlue,
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            // Live Rider Navigation Map
+                            Container(
+                              height: 210,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: AppTheme.borderSubtle),
+                                boxShadow: const [AppTheme.cardShadow],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(20),
+                                child: LiveDeliveryMap(
+                                  courierLocation: _courierPos.latitude != 0 ? _courierPos : _pickupPos,
+                                  courierHeading: _courierHeading,
+                                  destinationLocation: (_workflowStage == 'IN_TRANSIT' || _workflowStage == 'COMPLETE_DELIVERY')
+                                      ? _dropoffPos
+                                      : _pickupPos,
+                                  routePoints: _routePoints,
+                                ),
                               ),
                             ),
-                          ),
-                        ] else if (_workflowStage == 'CONFIRM_PICKUP') ...[
-                          const Text('Stage 2: Confirm Package Pickup', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F172A))),
-                          const SizedBox(height: 8),
-                          const Text('Ask sender for their 4-digit pickup code (e.g. 4892):', style: TextStyle(color: Color(0xFF64748B))),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _otpController,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Enter 4-Digit Pickup OTP',
-                              prefixIcon: Icon(Icons.lock_outline, color: brandBlue),
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: ElevatedButton.icon(
-                              onPressed: () => _advanceMilestone('IN_TRANSIT'),
-                              icon: const Icon(Icons.check_circle_outline),
-                              label: const Text('Verify OTP & Start In Transit', style: TextStyle(fontWeight: FontWeight.bold)),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.indigo,
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                              ),
-                            ),
-                          ),
-                        ] else if (_workflowStage == 'IN_TRANSIT') ...[
-                          const Text('Stage 3: Package in Transit', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F172A))),
-                          const SizedBox(height: 8),
-                          const Text('Recipient: Rajesh (+91 91234 56789)\nAddress: Indiranagar 100ft Rd, Bangalore\nDistance: 3.4 km (10 mins)', style: TextStyle(color: Color(0xFF64748B), height: 1.4)),
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: ElevatedButton.icon(
-                              onPressed: () => _advanceMilestone('COMPLETE_DELIVERY'),
-                              icon: const Icon(Icons.flag_outlined),
-                              label: const Text('Arrived at Destination — Complete', style: TextStyle(fontWeight: FontWeight.bold)),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF059669),
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                              ),
-                            ),
-                          ),
-                        ] else if (_workflowStage == 'COMPLETE_DELIVERY') ...[
-                          const Text('Stage 4: Proof of Delivery & OTP Verification', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F172A))),
-                          const SizedBox(height: 8),
-                          const Text('Capture a photograph of the package at destination:', style: TextStyle(color: Color(0xFF64748B))),
-                          const SizedBox(height: 12),
-                          OutlinedButton.icon(
-                            onPressed: _isUploadingProof ? null : _simulateCameraCapture,
-                            icon: _isUploadingProof ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.camera_alt),
-                            label: Text(_proofPath != null ? 'Photo Attached ✓ (Tap to Retake)' : 'Capture Proof Photo'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: brandBlue,
-                              side: BorderSide(color: brandBlue.withValues(alpha: 0.3)),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: ElevatedButton.icon(
-                              onPressed: _proofPath == null
-                                  ? null
-                                  : () {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Delivery completed! Net earnings ₹110.50 credited.'), backgroundColor: Color(0xFF059669)),
-                                      );
-                                      context.go('/courier');
-                                    },
-                              icon: const Icon(Icons.check_circle_outline),
-                              label: const Text('Finalize Delivery & Settle Earnings', style: TextStyle(fontWeight: FontWeight.bold)),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF059669),
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
+                            const SizedBox(height: 16),
 
-                  // Return to Courier Radar
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: OutlinedButton.icon(
-                      onPressed: () => context.go('/courier'),
-                      icon: const Icon(Icons.radar),
-                      label: const Text('Return to Courier Radar', style: TextStyle(fontWeight: FontWeight.bold)),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFF0F172A),
-                        side: const BorderSide(color: Color(0xFFCBD5E1)),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+                            // Workflow Stage Details Card
+                            Container(
+                              padding: const EdgeInsets.all(18),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: AppTheme.borderSubtle),
+                                boxShadow: const [AppTheme.cardShadow],
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (_workflowStage == 'NAVIGATE_TO_PICKUP') ...[
+                                    const Text('Stage 1: Navigate to Pickup Location', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textDark)),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Package: ${(_activeJobOrder!['package_type'] as String?) ?? "Parcel"}\nInstructions: ${(_activeJobOrder!['instructions'] as String?) ?? "Handle carefully"}',
+                                      style: const TextStyle(color: AppTheme.textMuted, height: 1.4, fontSize: 13),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      height: 48,
+                                      child: ElevatedButton.icon(
+                                        onPressed: () => _advanceMilestone('CONFIRM_PICKUP'),
+                                        icon: const Icon(Icons.pin_drop_rounded),
+                                        label: const Text('Arrived at Pickup — Confirm OTP', style: TextStyle(fontWeight: FontWeight.bold)),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppTheme.obsidianslate,
+                                          foregroundColor: Colors.white,
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                        ),
+                                      ),
+                                    ),
+                                  ] else if (_workflowStage == 'CONFIRM_PICKUP') ...[
+                                    const Text('Stage 2: Confirm Package Pickup', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textDark)),
+                                    const SizedBox(height: 8),
+                                    const Text('Ask sender for their pickup verification OTP:', style: TextStyle(color: AppTheme.textMuted, fontSize: 13)),
+                                    const SizedBox(height: 12),
+                                    TextField(
+                                      controller: _otpController,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Enter Pickup OTP',
+                                        prefixIcon: Icon(Icons.lock_outline, color: AppTheme.obsidianslate),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      height: 48,
+                                      child: ElevatedButton.icon(
+                                        onPressed: _isSubmitting ? null : _verifyPickupOTP,
+                                        icon: const Icon(Icons.check_circle_outline_rounded),
+                                        label: Text(_isSubmitting ? 'Verifying...' : 'Verify OTP & Start In Transit', style: const TextStyle(fontWeight: FontWeight.bold)),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppTheme.obsidianslate,
+                                          foregroundColor: Colors.white,
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                        ),
+                                      ),
+                                    ),
+                                  ] else if (_workflowStage == 'IN_TRANSIT') ...[
+                                    const Text('Stage 3: Package in Transit', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textDark)),
+                                    const SizedBox(height: 8),
+                                    const Text('Streaming live telemetry coordinates to customer map...', style: TextStyle(color: AppTheme.textMuted, height: 1.4, fontSize: 13)),
+                                    const SizedBox(height: 16),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      height: 48,
+                                      child: ElevatedButton.icon(
+                                        onPressed: () => _advanceMilestone('COMPLETE_DELIVERY'),
+                                        icon: const Icon(Icons.flag_rounded),
+                                        label: const Text('Arrived at Destination — Complete', style: TextStyle(fontWeight: FontWeight.bold)),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(0xFF059669),
+                                          foregroundColor: Colors.white,
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                        ),
+                                      ),
+                                    ),
+                                  ] else if (_workflowStage == 'COMPLETE_DELIVERY') ...[
+                                    const Text('Stage 4: Proof of Delivery & Settlement', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textDark)),
+                                    const SizedBox(height: 8),
+                                    const Text('Capture a photograph of the package at destination:', style: TextStyle(color: AppTheme.textMuted, fontSize: 13)),
+                                    const SizedBox(height: 12),
+                                    OutlinedButton.icon(
+                                      onPressed: _isUploadingProof ? null : _confirmDeliveryProof,
+                                      icon: _isUploadingProof ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.verified_outlined),
+                                      label: Text(_proofPath != null ? 'Handover Proof Confirmed ✓' : 'Confirm Handover Proof'),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: AppTheme.obsidianslate,
+                                        side: const BorderSide(color: AppTheme.borderSubtle),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    TextField(
+                                      controller: _dropoffOtpController,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Enter Recipient Dropoff OTP',
+                                        prefixIcon: Icon(Icons.lock_outline, color: AppTheme.obsidianslate),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      height: 48,
+                                      child: ElevatedButton.icon(
+                                        onPressed: (_proofPath == null || _isSubmitting) ? null : _verifyDropoffAndComplete,
+                                        icon: const Icon(Icons.check_circle_rounded),
+                                        label: Text(_isSubmitting ? 'Settling...' : 'Finalize Delivery & Settle Earnings', style: const TextStyle(fontWeight: FontWeight.bold)),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(0xFF059669),
+                                          foregroundColor: Colors.white,
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+
+                            // Return to Courier Radar Button
+                            SizedBox(
+                              width: double.infinity,
+                              height: 50,
+                              child: OutlinedButton.icon(
+                                onPressed: () => context.go('/courier'),
+                                icon: const Icon(Icons.radar_rounded),
+                                label: const Text('Return to Courier Radar', style: TextStyle(fontWeight: FontWeight.bold)),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.textDark,
+                                  side: const BorderSide(color: AppTheme.borderSubtle),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )),
           ),
         ),
       ),

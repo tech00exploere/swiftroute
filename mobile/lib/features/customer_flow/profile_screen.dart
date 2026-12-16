@@ -1,39 +1,103 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:swiftroute/core/network/dio_client.dart';
+import 'package:swiftroute/core/theme/app_theme.dart';
+import 'package:swiftroute/core/websocket/ws_manager.dart';
 import 'package:swiftroute/features/auth/auth_controller.dart';
 import 'package:swiftroute/features/auth/role_controller.dart';
 import 'package:swiftroute/features/support/support_screen.dart';
 
-class CustomerProfileScreen extends ConsumerWidget {
+class CustomerProfileScreen extends ConsumerStatefulWidget {
   const CustomerProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    const brandBlue = Color(0xFF1D4ED8);
-    const bgSoft = Color(0xFFF1F5F9);
+  ConsumerState<CustomerProfileScreen> createState() => _CustomerProfileScreenState();
+}
+
+class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
+  StreamSubscription? _wsSub;
+  int _totalTrips = 0;
+  int _coins = 0;
+  int _walletBalancePaise = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchProfileStats();
+    _initWebSocket();
+  }
+
+  void _initWebSocket() {
+    final ws = WebSocketManager();
+    _wsSub = ws.messages.listen((msg) {
+      final type = msg['type'] as String?;
+      if (type == 'wallet_updated' ||
+          type == 'order_assigned' ||
+          type == 'delivery_completed' ||
+          type == 'order_status_changed') {
+        _fetchProfileStats();
+      }
+    });
+  }
+
+  Future<void> _fetchProfileStats() async {
+    try {
+      final dio = DioClient().dio;
+
+      // 1. Fetch live wallet balance
+      final walletResp = await dio.get('/wallet/balance');
+      if (walletResp.statusCode == 200 && walletResp.data['wallet_balance_paise'] != null) {
+        if (mounted) {
+          setState(() {
+            _walletBalancePaise = (walletResp.data['wallet_balance_paise'] as num).toInt();
+          });
+        }
+      }
+
+      // 2. Fetch live orders count
+      final ordersResp = await dio.get('/orders');
+      if (ordersResp.statusCode == 200 && ordersResp.data['orders'] != null) {
+        final List orders = ordersResp.data['orders'];
+        if (mounted) {
+          setState(() {
+            _totalTrips = orders.length;
+            _coins = _totalTrips * 20; // 20 coins per order
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _wsSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final currentRole = ref.watch(roleProvider);
+    final authState = ref.watch(authProvider);
+
+    final userName = currentRole == AppRole.customer ? 'Priyanshu Sharma' : 'Rajesh Kumar';
+    final userPhone = authState.email.isNotEmpty ? authState.email : (currentRole == AppRole.customer ? '+91 98765 43210' : '+91 91234 56789');
 
     return Center(
       child: Container(
         constraints: const BoxConstraints(maxWidth: 440),
         decoration: BoxDecoration(
-          color: bgSoft,
+          color: AppTheme.canvasBg,
           borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-            ),
-          ],
+          boxShadow: const [AppTheme.cardShadow],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(24),
           child: Scaffold(
-            backgroundColor: bgSoft,
+            backgroundColor: AppTheme.canvasBg,
             appBar: AppBar(
-              title: const Text('Profile & Settings', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF0F172A))),
+              title: const Text('Profile & Settings', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.textDark)),
               backgroundColor: Colors.white,
               elevation: 0,
             ),
@@ -42,19 +106,14 @@ class CustomerProfileScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // 1. Humanized Profile Hero Card & 3-Column Quick Stats
+                  // 1. Refined Avatar Hero Card & 3-Column Quick Stats
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.04),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
+                      border: Border.all(color: AppTheme.borderSubtle),
+                      boxShadow: const [AppTheme.cardShadow],
                     ),
                     child: Column(
                       children: [
@@ -63,65 +122,66 @@ class CustomerProfileScreen extends ConsumerWidget {
                           children: [
                             Container(
                               padding: const EdgeInsets.all(3),
-                              decoration: const BoxDecoration(
+                              decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                gradient: LinearGradient(
-                                  colors: [Color(0xFF3B82F6), brandBlue],
-                                ),
+                                border: Border.all(color: AppTheme.warmAmber, width: 2.5),
                               ),
-                              child: const CircleAvatar(
+                              child: CircleAvatar(
                                 radius: 36,
-                                backgroundColor: Color(0xFF0F172A),
-                                child: Text('P', style: TextStyle(fontSize: 28, color: Colors.white, fontWeight: FontWeight.bold)),
+                                backgroundColor: AppTheme.obsidianslate,
+                                child: Text(
+                                  userName.isNotEmpty ? userName[0].toUpperCase() : 'U',
+                                  style: const TextStyle(fontSize: 28, color: Colors.white, fontWeight: FontWeight.bold),
+                                ),
                               ),
                             ),
                             Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: const BoxDecoration(color: brandBlue, shape: BoxShape.circle),
-                              child: const Icon(Icons.camera_alt, color: Colors.white, size: 14),
+                              padding: const EdgeInsets.all(5),
+                              decoration: const BoxDecoration(color: AppTheme.obsidianslate, shape: BoxShape.circle),
+                              child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 12),
                             ),
                           ],
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          currentRole == AppRole.customer ? 'Priyanshu Sharma' : 'Rajesh Kumar',
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                          userName,
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textDark),
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          currentRole == AppRole.customer ? '+91 98765 43210 · priyanshu@swiftroute.app' : '+91 91234 56789 · Vehicle: KA-01-HQ-8821',
-                          style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                          '$userPhone • verified',
+                          style: const TextStyle(color: AppTheme.textMuted, fontSize: 12),
                         ),
                         const SizedBox(height: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFDCFCE7),
+                            color: AppTheme.statusDeliveredBg,
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.verified, color: Color(0xFF059669), size: 14),
+                              const Icon(Icons.verified, color: AppTheme.statusDeliveredText, size: 14),
                               const SizedBox(width: 4),
                               Text(
                                 currentRole == AppRole.customer ? 'Verified Member' : 'Verified Partner (4.9 ★)',
-                                style: const TextStyle(color: Color(0xFF059669), fontSize: 11, fontWeight: FontWeight.bold),
+                                style: const TextStyle(color: AppTheme.statusDeliveredText, fontSize: 11, fontWeight: FontWeight.bold),
                               ),
                             ],
                           ),
                         ),
-                        const Divider(height: 24, color: Color(0xFFF1F5F9)),
+                        const Divider(height: 24, color: AppTheme.borderSubtle),
 
-                        // 3-Column Quick Stats Bar
+                        // Dynamic 3-Column Quick Stats Bar with Clean Vertical Dividers
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
-                            _buildStatItem(context, 'Total Trips', '14', () => context.go('/customer/deliveries')),
-                            Container(width: 1, height: 28, color: const Color(0xFFE2E8F0)),
-                            _buildStatItem(context, 'Coins', '280 🪙', () {}),
-                            Container(width: 1, height: 28, color: const Color(0xFFE2E8F0)),
-                            _buildStatItem(context, 'Wallet', '₹450', () => context.go('/wallet')),
+                            _buildStatItem(context, 'Total Trips', '$_totalTrips', () => context.go('/customer/deliveries')),
+                            Container(width: 1, height: 28, color: AppTheme.borderSubtle),
+                            _buildStatItem(context, 'Coins', '$_coins 🪙', () {}),
+                            Container(width: 1, height: 28, color: AppTheme.borderSubtle),
+                            _buildStatItem(context, 'Wallet', '₹${(_walletBalancePaise / 100).toStringAsFixed(0)}', () => context.go('/wallet')),
                           ],
                         ),
                       ],
@@ -129,26 +189,26 @@ class CustomerProfileScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 16),
 
-                  // 2. Courier Partner Mode Switcher Card
+                  // 2. Courier Partner Mode Card with Inset Surface
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
+                      color: AppTheme.canvasBg,
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                      border: Border.all(color: AppTheme.borderSubtle),
                     ),
                     child: Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: brandBlue,
+                            color: AppTheme.obsidianslate,
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Icon(
-                            currentRole == AppRole.customer ? Icons.delivery_dining : Icons.person,
-                            color: Colors.white,
-                            size: 24,
+                            currentRole == AppRole.customer ? Icons.delivery_dining_rounded : Icons.person_rounded,
+                            color: AppTheme.warmAmber,
+                            size: 22,
                           ),
                         ),
                         const SizedBox(width: 14),
@@ -158,21 +218,24 @@ class CustomerProfileScreen extends ConsumerWidget {
                             children: [
                               Text(
                                 currentRole == AppRole.customer ? 'Drive & Earn with SwiftRoute' : 'Switch to Customer View',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF1E3A8A)),
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textDark),
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                currentRole == AppRole.customer ? 'Switch to Courier Partner mode to accept live dispatches' : 'Return to customer parcel booking & live tracking',
-                                style: const TextStyle(color: Color(0xFF3B82F6), fontSize: 11),
+                                currentRole == AppRole.customer ? 'Switch to Courier Partner mode for live dispatches' : 'Return to parcel booking & live tracking',
+                                style: const TextStyle(color: AppTheme.textMuted, fontSize: 11),
                               ),
                             ],
                           ),
                         ),
                         Switch(
                           value: currentRole == AppRole.courier,
-                          activeThumbColor: brandBlue,
-                          onChanged: (val) {
-                            ref.read(roleProvider.notifier).toggleRole();
+                          activeThumbColor: AppTheme.warmAmber,
+                          activeTrackColor: AppTheme.obsidianslate,
+                          onChanged: (val) async {
+                            final nextRole = val ? AppRole.courier : AppRole.customer;
+                            await ref.read(authProvider.notifier).switchRole(nextRole);
+                            if (!context.mounted) return;
                             if (val) {
                               context.go('/courier');
                             } else {
@@ -186,7 +249,7 @@ class CustomerProfileScreen extends ConsumerWidget {
                   const SizedBox(height: 20),
 
                   // 3. Grouped Settings Section 1: Account & Payments
-                  const Text('Account & Payments', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A))),
+                  const Text('Account & Payments', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark)),
                   const SizedBox(height: 10),
                   Material(
                     color: Colors.white,
@@ -194,7 +257,8 @@ class CustomerProfileScreen extends ConsumerWidget {
                     child: Container(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                        border: Border.all(color: AppTheme.borderSubtle),
+                        boxShadow: const [AppTheme.cardShadow],
                       ),
                       child: Column(
                         children: [
@@ -204,10 +268,10 @@ class CustomerProfileScreen extends ConsumerWidget {
                             iconBg: const Color(0xFFDCFCE7),
                             iconColor: const Color(0xFF059669),
                             title: 'Saved Addresses',
-                            subtitle: 'Central Hub, Indiranagar & 2 saved',
+                            subtitle: 'Central Hub, Indiranagar & saved locations',
                             onTap: () {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Saved addresses: Central Hub, Indiranagar, Whitefield')),
+                                const SnackBar(content: Text('Saved addresses: Central Hub, M.G. Road & Indiranagar 100ft Rd')),
                               );
                             },
                           ),
@@ -216,9 +280,9 @@ class CustomerProfileScreen extends ConsumerWidget {
                             context,
                             icon: Icons.account_balance_wallet_outlined,
                             iconBg: const Color(0xFFDBEAFE),
-                            iconColor: brandBlue,
+                            iconColor: AppTheme.obsidianslate,
                             title: 'Payment Methods & UPI',
-                            subtitle: 'priyanshu@okaxis · Primary',
+                            subtitle: 'Live UPI Ready • Escrow Protected',
                             onTap: () => context.go('/wallet'),
                           ),
                         ],
@@ -228,7 +292,7 @@ class CustomerProfileScreen extends ConsumerWidget {
                   const SizedBox(height: 20),
 
                   // Grouped Settings Section 2: Support & Security
-                  const Text('Support & Security', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A))),
+                  const Text('Support & Security', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark)),
                   const SizedBox(height: 10),
                   Material(
                     color: Colors.white,
@@ -236,7 +300,8 @@ class CustomerProfileScreen extends ConsumerWidget {
                     child: Container(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                        border: Border.all(color: AppTheme.borderSubtle),
+                        boxShadow: const [AppTheme.cardShadow],
                       ),
                       child: Column(
                         children: [
@@ -246,7 +311,7 @@ class CustomerProfileScreen extends ConsumerWidget {
                             iconBg: const Color(0xFFFEF3C7),
                             iconColor: const Color(0xFFD97706),
                             title: 'Help & Support Center',
-                            subtitle: '24/7 live order assistance & FAQs',
+                            subtitle: '24/7 AI Customer Care Assistance',
                             onTap: () {
                               Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportScreen()));
                             },
@@ -258,7 +323,7 @@ class CustomerProfileScreen extends ConsumerWidget {
                             iconBg: const Color(0xFFF3E8FF),
                             iconColor: const Color(0xFF9333EA),
                             title: 'Notification Preferences',
-                            subtitle: 'Live tracking & promo alerts',
+                            subtitle: 'Live tracking & order status alerts',
                             onTap: () {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(content: Text('Push notifications enabled for live delivery tracking.')),
@@ -272,7 +337,7 @@ class CustomerProfileScreen extends ConsumerWidget {
                             iconBg: const Color(0xFFFFE4E6),
                             iconColor: const Color(0xFFE11D48),
                             title: 'Privacy & Security',
-                            subtitle: 'JWT session & OTP delivery lock',
+                            subtitle: 'JWT session & 4-digit OTP lock',
                             onTap: () {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(content: Text('Security: Active HS256 JWT session & 4-digit OTP lock enabled.')),
@@ -336,8 +401,6 @@ class CustomerProfileScreen extends ConsumerWidget {
   }
 
   Widget _buildStatItem(BuildContext context, String label, String value, VoidCallback onTap) {
-    const brandBlue = Color(0xFF1D4ED8);
-
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
@@ -345,9 +408,9 @@ class CustomerProfileScreen extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         child: Column(
           children: [
-            Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: brandBlue)),
+            Text(value, style: AppTheme.currencyStyle(fontSize: 16)),
             const SizedBox(height: 2),
-            Text(label, style: const TextStyle(color: Color(0xFF64748B), fontSize: 11)),
+            Text(label, style: const TextStyle(color: AppTheme.textMuted, fontSize: 11)),
           ],
         ),
       ),
@@ -370,8 +433,8 @@ class CustomerProfileScreen extends ConsumerWidget {
         decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(10)),
         child: Icon(icon, color: iconColor, size: 20),
       ),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A))),
-      subtitle: Text(subtitle, style: const TextStyle(color: Color(0xFF64748B), fontSize: 11)),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textDark)),
+      subtitle: Text(subtitle, style: const TextStyle(color: AppTheme.textMuted, fontSize: 11)),
       trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
       onTap: onTap,
     );

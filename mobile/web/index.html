@@ -31,16 +31,37 @@
 
   <title>swiftroute</title>
   <link rel="manifest" href="manifest.json">
+
+  <!-- Razorpay Standard Web Checkout SDK -->
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+
+  <!-- Safe DOM Patch: Prevents Flutter Web DWDS Hot Restart removeChild null pointer errors -->
+  <script>
+    (function() {
+      var origRemoveChild = Node.prototype.removeChild;
+      Node.prototype.removeChild = function(child) {
+        if (!child) return null;
+        if (child.parentNode === this) {
+          try { return origRemoveChild.call(this, child); } catch(e) { return child; }
+        }
+        if (child.parentNode) {
+          try { return child.parentNode.removeChild(child); } catch(e) { return child; }
+        }
+        return child;
+      };
+
+      var origRemove = Element.prototype.remove;
+      if (origRemove) {
+        Element.prototype.remove = function() {
+          if (this.parentNode) {
+            try { origRemove.call(this); } catch(e) {}
+          }
+        };
+      }
+    })();
+  </script>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

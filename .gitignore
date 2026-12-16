@@ -1,0 +1,25 @@
+# Environment & Secrets
+.env
+**/.env
+.env.*
+!.env.example
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Go Backend
+backend/server
+backend/main
+backend/*.exe
+backend/storage/
+
+# Flutter / Dart
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/build/
+mobile/android/app/*.a.conf
+mobile/android/app/*.a.olf
