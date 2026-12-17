@@ -143,25 +143,24 @@ class ScaffoldShell extends ConsumerWidget {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFF15A29), Color(0xFF1D4ED8)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFFF15A29).withValues(alpha: 0.35),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.asset(
+                'assets/images/logo.png',
+                height: 28,
+                fit: BoxFit.contain,
+                errorBuilder: (context, error, stackTrace) {
+                  return Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: AppTheme.warmAmber,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.near_me_rounded, color: AppTheme.obsidianslate, size: 18),
+                  );
+                },
               ),
-              child: const Icon(Icons.near_me_rounded, color: Colors.white, size: 19),
             ),
             const SizedBox(width: 10),
             RichText(
@@ -169,7 +168,7 @@ class ScaffoldShell extends ConsumerWidget {
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, letterSpacing: -0.4),
                 children: [
                   TextSpan(text: 'Swift', style: TextStyle(color: Colors.white)),
-                  TextSpan(text: 'Route', style: TextStyle(color: Color(0xFFF15A29))),
+                  TextSpan(text: 'Route', style: TextStyle(color: AppTheme.warmAmber)),
                 ],
               ),
             ),

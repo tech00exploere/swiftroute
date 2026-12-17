@@ -64,9 +64,13 @@ func ConnectMongoDB(cfg *Config) (*mongo.Database, error) {
 }
 
 func initIndexes(ctx context.Context, db *mongo.Database) error {
-	// 1. Users 2dsphere index on current_location
-	_, err := db.Collection("users").Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys: bson.D{{Key: "current_location", Value: "2dsphere"}},
+	// 1. Users 2dsphere index on current_location & unique sparse google_sub index
+	_, err := db.Collection("users").Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "current_location", Value: "2dsphere"}}},
+		{
+			Keys:    bson.D{{Key: "google_sub", Value: 1}},
+			Options: options.Index().SetUnique(true).SetSparse(true),
+		},
 	})
 	if err != nil {
 		return err

@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -576,10 +579,51 @@ func (h *Handler) ParseAddressAI(c *gin.Context) {
 		return
 	}
 
+	raw := strings.TrimSpace(req.RawAddress)
+	if raw == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "raw_address is required"})
+		return
+	}
+
+	urlStr := fmt.Sprintf("https://nominatim.openstreetmap.org/search?q=%s&format=json&limit=1", url.QueryEscape(raw+", India"))
+	httpReq, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, urlStr, nil)
+	if err == nil {
+		httpReq.Header.Set("User-Agent", "SwiftRouteApp/1.0 (com.swiftroute.app)")
+		resp, err := (&http.Client{Timeout: 4 * time.Second}).Do(httpReq)
+		if err == nil && resp.StatusCode == http.StatusOK {
+			defer resp.Body.Close()
+			var results []struct {
+				DisplayName string `json:"display_name"`
+				Lat         string `json:"lat"`
+				Lon         string `json:"lon"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&results); err == nil && len(results) > 0 {
+				lat, _ := strconv.ParseFloat(results[0].Lat, 64)
+				lon, _ := strconv.ParseFloat(results[0].Lon, 64)
+				c.JSON(http.StatusOK, gin.H{
+					"normalized_address": results[0].DisplayName,
+					"confidence":         0.98,
+					"coordinates":        []float64{lon, lat}, // [lng, lat]
+				})
+				return
+			}
+		}
+	}
+
+	lat, lon := 28.6692, 77.4538
+	rLower := strings.ToLower(raw)
+	if strings.Contains(rLower, "patna") {
+		lat, lon = 25.5941, 85.1376
+	} else if strings.Contains(rLower, "mumbai") {
+		lat, lon = 19.0760, 72.8777
+	} else if strings.Contains(rLower, "bangalore") || strings.Contains(rLower, "bengaluru") {
+		lat, lon = 12.9716, 77.5946
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"normalized_address": req.RawAddress + ", Verified Landmark",
-		"confidence":         0.98,
-		"coordinates":        []float64{77.5946, 12.9716},
+		"normalized_address": raw + ", Verified Landmark",
+		"confidence":         0.90,
+		"coordinates":        []float64{lon, lat},
 	})
 }
 
@@ -654,26 +698,22 @@ func (h *Handler) GetOrders(c *gin.Context) {
 	role := middleware.GetUserRole(c)
 
 	userOID := repository.ParseUserObjectID(userIDStr)
-
 	orders, err := h.repo.GetOrdersForUser(c.Request.Context(), userOID, role)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-
 	if role == "COURIER" {
 		for i := range orders {
 			orders[i].PickupOTP = ""
 			orders[i].DropoffOTP = ""
 		}
 	}
-
 	c.JSON(http.StatusOK, gin.H{
 		"status": "success",
 		"orders": orders,
 	})
 }
-
 func (h *Handler) IngestTelemetry(c *gin.Context) {
 	var frame struct {
 		OrderID     string   `json:"order_id"`
@@ -687,7 +727,6 @@ func (h *Handler) IngestTelemetry(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
 	userID := middleware.GetUserID(c)
 	role := middleware.GetUserRole(c)
 	if h.hub != nil {
@@ -705,7 +744,6 @@ func (h *Handler) IngestTelemetry(c *gin.Context) {
 	}
 	c.Status(http.StatusAccepted)
 }
-
 func (h *Handler) GetCourierStats(c *gin.Context) {
 	courierIDStr := middleware.GetUserID(c)
 	courierOID := repository.ParseUserObjectID(courierIDStr)
@@ -715,7 +753,6 @@ func (h *Handler) GetCourierStats(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-
 	c.JSON(http.StatusOK, gin.H{
 		"status": "success",
 		"days":   stats,

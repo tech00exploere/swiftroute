@@ -34,6 +34,27 @@ func (r *Repository) FindUserByEmail(ctx context.Context, email string) (*models
 	return &user, nil
 }
 
+func (r *Repository) FindUserByGoogleSub(ctx context.Context, googleSub string) (*models.User, error) {
+	sub := strings.TrimSpace(googleSub)
+	if sub == "" {
+		return nil, errors.New("empty google_sub")
+	}
+	var user models.User
+	err := r.db.Collection("users").FindOne(ctx, bson.M{"google_sub": sub}).Decode(&user)
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+func (r *Repository) LinkGoogleSubToUser(ctx context.Context, userOID bson.ObjectID, googleSub string) error {
+	_, err := r.db.Collection("users").UpdateOne(ctx,
+		bson.M{"_id": userOID},
+		bson.M{"$set": bson.M{"google_sub": strings.TrimSpace(googleSub), "auth_provider": "google", "updated_at": time.Now()}},
+	)
+	return err
+}
+
 func (r *Repository) UpdateUserPasswordHash(ctx context.Context, userOID bson.ObjectID, hash string) error {
 	_, err := r.db.Collection("users").UpdateOne(ctx,
 		bson.M{"_id": userOID},

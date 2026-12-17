@@ -25,13 +25,13 @@ class DioClient {
     const customApiUrl = String.fromEnvironment('API_URL', defaultValue: '');
     final String hostUrl = customApiUrl.isNotEmpty
         ? customApiUrl
-        : (kIsWeb ? 'http://localhost:8080/api/v1' : 'http://10.0.2.2:8080/api/v1');
+        : 'https://swiftroute-0971.onrender.com/api/v1';
 
     dio = Dio(
       BaseOptions(
         baseUrl: hostUrl,
-        connectTimeout: const Duration(seconds: 10),
-        receiveTimeout: const Duration(seconds: 10),
+        connectTimeout: const Duration(seconds: 12),
+        receiveTimeout: const Duration(seconds: 12),
         headers: {
           'Content-Type': 'application/json',
         },

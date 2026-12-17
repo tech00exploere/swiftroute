@@ -13,11 +13,13 @@ type GeoJSONPoint struct {
 
 type User struct {
 	ID               bson.ObjectID `bson:"_id,omitempty" json:"id,omitempty"`
+	GoogleSub        string        `bson:"google_sub,omitempty" json:"google_sub,omitempty"`
+	AuthProvider     string        `bson:"auth_provider" json:"auth_provider"` // "google" or "password"
 	Name             string        `bson:"name" json:"name"`
 	Email            string        `bson:"email,omitempty" json:"email,omitempty"`
 	Phone            string        `bson:"phone" json:"phone"`
 	PasswordHash     string        `bson:"password_hash,omitempty" json:"-"`
-	RoleCapabilities []string      `bson:"role_capabilities" json:"role_capabilities"` // ["customer", "courier"]
+	RoleCapabilities []string      `bson:"role_capabilities" json:"role_capabilities"` // ["customer"] or ["courier"]
 	WalletBalance    int64         `bson:"wallet_balance_paise" json:"wallet_balance_paise"`
 	IsOnline         bool          `bson:"is_online" json:"is_online"`
 	CurrentLocation  GeoJSONPoint  `bson:"current_location" json:"current_location"`

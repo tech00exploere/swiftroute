@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:swiftroute/core/theme/app_theme.dart';
 import 'package:swiftroute/features/auth/auth_controller.dart';
 import 'package:swiftroute/features/auth/role_controller.dart';
 
@@ -368,6 +369,38 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: brandBlue,
                           foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: OutlinedButton.icon(
+                        onPressed: authState.isLoading
+                            ? null
+                            : () async {
+                                final role = ref.read(roleProvider);
+                                final ok = await ref.read(authProvider.notifier).loginWithGoogle(role);
+                                if (!mounted) return;
+                                if (ok) {
+                                  final updatedRole = ref.read(authProvider).role;
+                                  if (updatedRole == AppRole.courier) {
+                                    context.go('/courier');
+                                  } else {
+                                    context.go('/customer');
+                                  }
+                                }
+                              },
+                        icon: Image.network(
+                          'https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg',
+                          height: 20,
+                          errorBuilder: (_, __, ___) => const Icon(Icons.g_mobiledata_rounded, color: Colors.blue, size: 24),
+                        ),
+                        label: Text('Continue with Google', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark)),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: Color(0xFFCBD5E1)),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         ),
                       ),

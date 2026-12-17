@@ -184,113 +184,102 @@ class DeliveriesScreen extends ConsumerWidget {
 
     final filteredList = deliveriesState.filteredOrders;
 
-    return Center(
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 440),
-        decoration: BoxDecoration(
-          color: AppTheme.canvasBg,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: const [AppTheme.cardShadow],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: Scaffold(
-            backgroundColor: AppTheme.canvasBg,
-            appBar: AppBar(
-              title: Row(
-                children: [
-                  const Text('My Deliveries', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.textDark)),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppTheme.obsidianslate.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '${deliveriesState.orders.length}',
-                      style: const TextStyle(color: AppTheme.obsidianslate, fontSize: 12, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-              backgroundColor: Colors.white,
-              elevation: 0,
-            ),
-            body: Column(
+    return ColoredBox(
+      color: AppTheme.canvasBg,
+      child: Column(
+        children: [
+          // Sub-Header
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Row(
               children: [
-                // Segmented Control Filter Bar
+                const Text('My Deliveries', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppTheme.textDark)),
+                const SizedBox(width: 8),
                 Container(
-                  color: Colors.white,
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Row(
-                      children: [
-                        _buildFilterPill(context, ref, 'All (${deliveriesState.orders.length})', 0, deliveriesState.selectedFilterIndex),
-                        _buildFilterPill(context, ref, 'Active (${deliveriesState.orders.where((o) => o.isActive).length})', 1, deliveriesState.selectedFilterIndex),
-                        _buildFilterPill(context, ref, 'Completed (${deliveriesState.orders.where((o) => !o.isActive).length})', 2, deliveriesState.selectedFilterIndex),
-                      ],
-                    ),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppTheme.obsidianslate.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                ),
-
-                // Pull-to-refresh Order List
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: notifier.fetchOrders,
-                    color: AppTheme.obsidianslate,
-                    child: filteredList.isEmpty
-                        ? ListView(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            children: [
-                              const SizedBox(height: 60),
-                              Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(24.0),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      const Icon(Icons.inbox_outlined, size: 56, color: AppTheme.textMuted),
-                                      const SizedBox(height: 14),
-                                      const Text('No Deliveries Found', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
-                                      const SizedBox(height: 4),
-                                      const Text('You have no active or past deliveries yet.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textMuted, fontSize: 13)),
-                                      const SizedBox(height: 20),
-                                      ElevatedButton.icon(
-                                        onPressed: () => context.go('/customer'),
-                                        icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-                                        label: const Text('Book Your First Delivery', style: TextStyle(fontWeight: FontWeight.bold)),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppTheme.obsidianslate,
-                                          foregroundColor: Colors.white,
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          )
-                        : ListView.builder(
-                            padding: const EdgeInsets.all(16),
-                            itemCount: filteredList.length,
-                            itemBuilder: (context, index) {
-                              final order = filteredList[index];
-                              return _buildDeliveryCard(context, order);
-                            },
-                          ),
+                  child: Text(
+                    '${deliveriesState.orders.length}',
+                    style: const TextStyle(color: AppTheme.obsidianslate, fontSize: 12, fontWeight: FontWeight.bold),
                   ),
                 ),
               ],
             ),
           ),
-        ),
+
+          // Segmented Control Filter Bar
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  _buildFilterPill(context, ref, 'All (${deliveriesState.orders.length})', 0, deliveriesState.selectedFilterIndex),
+                  _buildFilterPill(context, ref, 'Active (${deliveriesState.orders.where((o) => o.isActive).length})', 1, deliveriesState.selectedFilterIndex),
+                  _buildFilterPill(context, ref, 'Completed (${deliveriesState.orders.where((o) => !o.isActive).length})', 2, deliveriesState.selectedFilterIndex),
+                ],
+              ),
+            ),
+          ),
+
+          // Pull-to-refresh Order List
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: notifier.fetchOrders,
+              color: AppTheme.obsidianslate,
+              child: filteredList.isEmpty
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        const SizedBox(height: 60),
+                        Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24.0),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.inbox_outlined, size: 56, color: AppTheme.textMuted),
+                                const SizedBox(height: 14),
+                                const Text('No Deliveries Found', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
+                                const SizedBox(height: 4),
+                                const Text('You have no active or past deliveries yet.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textMuted, fontSize: 13)),
+                                const SizedBox(height: 20),
+                                ElevatedButton.icon(
+                                  onPressed: () => context.go('/customer'),
+                                  icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+                                  label: const Text('Book Your First Delivery', style: TextStyle(fontWeight: FontWeight.bold)),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppTheme.obsidianslate,
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: filteredList.length,
+                      itemBuilder: (context, index) {
+                        final order = filteredList[index];
+                        return _buildDeliveryCard(context, order);
+                      },
+                    ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -417,6 +406,8 @@ class DeliveriesScreen extends ConsumerWidget {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.obsidianslate,
                     foregroundColor: Colors.white,
+                    minimumSize: Size.zero,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     elevation: 0,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
@@ -429,6 +420,8 @@ class DeliveriesScreen extends ConsumerWidget {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppTheme.textDark,
                     side: const BorderSide(color: AppTheme.borderSubtle),
+                    minimumSize: Size.zero,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                 ),

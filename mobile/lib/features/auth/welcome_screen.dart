@@ -254,6 +254,40 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+
+                  // Option 3 — Google OAuth Sign In
+                  SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: OutlinedButton.icon(
+                      onPressed: authState.isLoading
+                          ? null
+                          : () async {
+                              final role = ref.read(roleProvider);
+                              final ok = await ref.read(authProvider.notifier).loginWithGoogle(role);
+                              if (!mounted) return;
+                              if (ok) {
+                                final updatedRole = ref.read(authProvider).role;
+                                if (updatedRole == AppRole.courier) {
+                                  context.go('/courier');
+                                } else {
+                                  context.go('/customer');
+                                }
+                              }
+                            },
+                      icon: Image.network(
+                        'https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg',
+                        height: 20,
+                        errorBuilder: (_, __, ___) => const Icon(Icons.g_mobiledata_rounded, color: Colors.blue, size: 24),
+                      ),
+                      label: const Text('Continue with Google', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 16),
 
                   // Quick Demo One-Tap Sign In Pill

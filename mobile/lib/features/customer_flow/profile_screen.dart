@@ -7,6 +7,7 @@ import 'package:swiftroute/core/theme/app_theme.dart';
 import 'package:swiftroute/core/websocket/ws_manager.dart';
 import 'package:swiftroute/features/auth/auth_controller.dart';
 import 'package:swiftroute/features/auth/role_controller.dart';
+import 'package:swiftroute/features/customer_flow/privacy_security_screen.dart';
 import 'package:swiftroute/features/support/support_screen.dart';
 
 class CustomerProfileScreen extends ConsumerStatefulWidget {
@@ -84,29 +85,22 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
     final userName = currentRole == AppRole.customer ? 'Priyanshu Sharma' : 'Rajesh Kumar';
     final userPhone = authState.email.isNotEmpty ? authState.email : (currentRole == AppRole.customer ? '+91 98765 43210' : '+91 91234 56789');
 
-    return Center(
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 440),
-        decoration: BoxDecoration(
-          color: AppTheme.canvasBg,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: const [AppTheme.cardShadow],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: Scaffold(
-            backgroundColor: AppTheme.canvasBg,
-            appBar: AppBar(
-              title: const Text('Profile & Settings', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.textDark)),
-              backgroundColor: Colors.white,
-              elevation: 0,
+    return ColoredBox(
+      color: AppTheme.canvasBg,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Sub-Header Title
+            Row(
+              children: [
+                const Text('Profile & Settings', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppTheme.textDark)),
+              ],
             ),
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. Refined Avatar Hero Card & 3-Column Quick Stats
+            const SizedBox(height: 12),
+
+            // 1. Refined Avatar Hero Card & 3-Column Quick Stats
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
@@ -337,11 +331,9 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                             iconBg: const Color(0xFFFFE4E6),
                             iconColor: const Color(0xFFE11D48),
                             title: 'Privacy & Security',
-                            subtitle: 'JWT session & 4-digit OTP lock',
+                            subtitle: 'JWT session, telemetry & OTP security',
                             onTap: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Security: Active HS256 JWT session & 4-digit OTP lock enabled.')),
-                              );
+                              Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacySecurityScreen()));
                             },
                           ),
                         ],
@@ -394,9 +386,6 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                 ],
               ),
             ),
-          ),
-        ),
-      ),
     );
   }
 

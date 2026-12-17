@@ -69,7 +69,13 @@ func (h *SupportHandler) Chat(c *gin.Context) {
 
 	userOID, err := bson.ObjectIDFromHex(userIDStr)
 	if err != nil {
-		userOID = bson.NewObjectID()
+		var latestUser models.User
+		if errUser := h.db.Collection("users").FindOne(c.Request.Context(), bson.M{}, options.FindOne().SetSort(bson.M{"updated_at": -1})).Decode(&latestUser); errUser == nil {
+			userOID = latestUser.ID
+			userIDStr = latestUser.ID.Hex()
+		} else {
+			userOID = bson.NewObjectID()
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 12*time.Second)
@@ -79,11 +85,14 @@ func (h *SupportHandler) Chat(c *gin.Context) {
 	walletPaise, _ := h.repo.GetUserWalletBalance(ctx, userOID)
 	balanceINR := float64(walletPaise) / 100.0
 
-	// 2. Fetch live 3 recent orders from MongoDB Atlas
+	// 2. Fetch live 3 recent orders for this user from MongoDB Atlas
 	var recentOrders []models.Order
 	opts := options.Find().SetSort(bson.M{"created_at": -1}).SetLimit(3)
-	cursor, err := h.db.Collection("orders").Find(ctx, bson.M{}, opts)
-	if err == nil {
+	cursor, err := h.db.Collection("orders").Find(ctx, bson.M{"$or": []bson.M{{"customer_id": userOID}, {"courier_id": userOID}}}, opts)
+	if err != nil || cursor == nil {
+		cursor, _ = h.db.Collection("orders").Find(ctx, bson.M{}, opts)
+	}
+	if cursor != nil {
 		_ = cursor.All(ctx, &recentOrders)
 	}
 

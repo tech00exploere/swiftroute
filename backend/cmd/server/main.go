@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -37,17 +38,41 @@ func main() {
 	pricingService := service.NewPricingService(db)
 	verificationService := service.NewVerificationService(db)
 	hub := ws.NewHub(repo)
+	googleWebClientID := os.Getenv("GOOGLE_WEB_CLIENT_ID")
+	if googleWebClientID == "" {
+		slog.Warn("[Security Warning] GOOGLE_WEB_CLIENT_ID environment variable is not set; set it in .env for Google OAuth")
+	}
+
+	allowlistRaw := os.Getenv("COURIER_ALLOWLIST_EMAILS")
+	var courierAllowlist []string
+	if allowlistRaw != "" {
+		for _, e := range strings.Split(allowlistRaw, ",") {
+			if strings.TrimSpace(e) != "" {
+				courierAllowlist = append(courierAllowlist, strings.TrimSpace(e))
+			}
+		}
+	}
+
 	h := handlers.NewHandler(repo, hub, pricingService, verificationService)
 	pricingHandler := handlers.NewPricingHandler(pricingService)
 	verificationHandler := handlers.NewVerificationHandler(verificationService, repo, hub)
 	paymentHandler := handlers.NewPaymentHandler(repo, hub)
 	supportHandler := handlers.NewSupportHandler(repo, db)
-	authHandler := handlers.NewAuthHandler(repo)
+	authHandler := handlers.NewAuthHandler(repo, &handlers.RealGoogleTokenVerifier{}, googleWebClientID, courierAllowlist)
 
 	r := gin.Default()
 	r.Use(middleware.CORSMiddleware())
 
-	// Healthcheck endpoint for Docker / Kubernetes / Load Balancers
+	// Root Welcome Endpoint & Health Check
+	r.GET("/", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{
+			"status":    "online",
+			"platform":  "SwiftRoute Logistics Engine",
+			"version":   "v1.0.0",
+			"health":    "/health",
+			"websocket": "/ws",
+		})
+	})
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "swiftroute-backend"})
 	})
@@ -57,6 +82,7 @@ func main() {
 	{
 		api.POST("/auth/register", authHandler.Register)
 		api.POST("/auth/login", authHandler.Login)
+		api.POST("/auth/google", authHandler.GoogleLogin)
 		api.POST("/ai/parse-address", h.ParseAddressAI)
 	}
 

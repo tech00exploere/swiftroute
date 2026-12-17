@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:swiftroute/core/theme/app_theme.dart';
 import 'package:swiftroute/router/app_router.dart';
 
 void main() {
@@ -16,10 +17,7 @@ class ConsumerRouterApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'SwiftRoute',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepOrange),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.lightTheme,
       routerConfig: router,
     );
   }

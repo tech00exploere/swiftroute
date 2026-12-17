@@ -157,71 +157,28 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
   }
 
   Future<List<AddressSuggestion>> _queryPhotonGeocoding(String query) async {
-    try {
-      final geoapifyPlaces = await GeoapifyService().autocomplete(query: query);
-      if (geoapifyPlaces.isNotEmpty) {
-        return geoapifyPlaces.map((p) {
-          return AddressSuggestion(
-            title: p.title,
-            subtitle: p.subtitle,
-            formattedAddress: p.formatted.isNotEmpty ? p.formatted : p.title,
-            lat: p.coordinates.latitude,
-            lng: p.coordinates.longitude,
-          );
-        }).toList();
-      }
+    double? biasLat;
+    double? biasLon;
+    if (_pickupCoords.length >= 2) {
+      biasLon = _pickupCoords[0];
+      biasLat = _pickupCoords[1];
+    }
 
-      final url = 'https://photon.komoot.io/api/?q=${Uri.encodeComponent(query)}&lat=12.9716&lon=77.5946&limit=5';
-      final dio = Dio();
-      final response = await dio.get(url, options: Options(receiveTimeout: const Duration(seconds: 4)));
+    final geoapifyPlaces = await GeoapifyService().autocomplete(
+      query: query,
+      biasLat: biasLat,
+      biasLon: biasLon,
+    );
 
-      if (response.statusCode == 200 && response.data != null) {
-        final List features = response.data['features'] ?? [];
-        return features.map((f) {
-          final props = f['properties'] as Map<String, dynamic>? ?? {};
-          final geom = f['geometry'] as Map<String, dynamic>? ?? {};
-          final coords = geom['coordinates'] as List<dynamic>? ?? [77.5946, 12.9716];
-
-          final name = (props['name'] as String?) ?? query;
-          final street = props['street'] as String? ?? '';
-          final city = props['city'] as String? ?? props['state'] as String? ?? 'Bengaluru';
-          final country = props['country'] as String? ?? 'India';
-
-          List<String> subParts = [];
-          if (street.isNotEmpty && street != name) subParts.add(street);
-          if (city.isNotEmpty) subParts.add(city);
-          if (country.isNotEmpty) subParts.add(country);
-
-          final subtitle = subParts.join(', ');
-          final formatted = subtitle.isNotEmpty ? '$name, $subtitle' : name;
-
-          return AddressSuggestion(
-            title: name,
-            subtitle: subtitle,
-            formattedAddress: formatted,
-            lng: (coords[0] as num).toDouble(),
-            lat: (coords[1] as num).toDouble(),
-          );
-        }).toList();
-      }
-    } catch (_) {}
-
-    return [
-      AddressSuggestion(
-        title: '$query (Central Hub)',
-        subtitle: 'M.G. Road, Bengaluru, Karnataka',
-        formattedAddress: '$query, M.G. Road, Bengaluru, Karnataka',
-        lat: 12.9716,
-        lng: 77.5946,
-      ),
-      AddressSuggestion(
-        title: '$query (Indiranagar 100ft Rd)',
-        subtitle: 'Indiranagar, Bengaluru, Karnataka',
-        formattedAddress: '$query, Indiranagar 100ft Rd, Bengaluru',
-        lat: 12.9352,
-        lng: 77.6245,
-      ),
-    ];
+    return geoapifyPlaces.map((p) {
+      return AddressSuggestion(
+        title: p.title,
+        subtitle: p.subtitle,
+        formattedAddress: p.formatted.isNotEmpty ? p.formatted : p.title,
+        lat: p.coordinates.latitude,
+        lng: p.coordinates.longitude,
+      );
+    }).toList();
   }
 
   void _showFloatingOverlay(String activeField, List<AddressSuggestion> suggestions) {
@@ -569,23 +526,13 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
   Widget build(BuildContext context) {
     final hasBothCoords = _pickupCoords.isNotEmpty && _dropoffCoords.isNotEmpty;
 
-    return Center(
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 440),
-        decoration: BoxDecoration(
-          color: AppTheme.canvasBg,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: const [AppTheme.cardShadow],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: Scaffold(
-            backgroundColor: AppTheme.canvasBg,
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+    return ColoredBox(
+      color: AppTheme.canvasBg,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
                   // 1. Pickup & Dropoff Address Route Card with Vertical Connector Line
                   CompositedTransformTarget(
                     link: _layerLink,
@@ -635,7 +582,14 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      const Text('PICKUP LOCATION', style: TextStyle(color: AppTheme.textMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5)),
+                                      const Flexible(
+                                        child: Text(
+                                          'PICKUP LOCATION',
+                                          style: TextStyle(color: AppTheme.textMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
                                       InkWell(
                                         onTap: _useCurrentLocation,
                                         borderRadius: BorderRadius.circular(6),
@@ -680,7 +634,14 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      const Text('DROP-OFF LOCATION', style: TextStyle(color: AppTheme.textMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5)),
+                                      const Flexible(
+                                        child: Text(
+                                          'DROP-OFF LOCATION',
+                                          style: TextStyle(color: AppTheme.textMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
                                       InkWell(
                                         onTap: _swapAddresses,
                                         child: const Row(
@@ -881,7 +842,7 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                       ],
                     ],
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 28),
 
                   // 4. Promo Rewards Banner with Crisp Gradient Scrim Overlay
                   ClipRRect(
@@ -952,9 +913,6 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                 ],
               ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }

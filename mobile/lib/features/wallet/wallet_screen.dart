@@ -143,32 +143,25 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
   Widget build(BuildContext context) {
     final currentRole = ref.watch(roleProvider);
 
-    return Center(
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 440),
-        decoration: BoxDecoration(
-          color: AppTheme.canvasBg,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: const [AppTheme.cardShadow],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: Scaffold(
-            backgroundColor: AppTheme.canvasBg,
-            appBar: AppBar(
-              title: Text(
-                currentRole == AppRole.customer ? 'Wallet & Payments' : 'Courier Earnings & Ledger',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.textDark),
-              ),
-              backgroundColor: Colors.white,
-              elevation: 0,
+    return ColoredBox(
+      color: AppTheme.canvasBg,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Sub-Header Title
+            Row(
+              children: [
+                Text(
+                  currentRole == AppRole.customer ? 'Wallet & Payments' : 'Courier Earnings & Ledger',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppTheme.textDark),
+                ),
+              ],
             ),
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. Premium Obsidian Balance Card with Gold Accent Border
+            const SizedBox(height: 12),
+
+            // 1. Premium Obsidian Balance Card with Gold Accent Border
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
@@ -345,9 +338,6 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                 ],
               ),
             ),
-          ),
-        ),
-      ),
     );
   }
 

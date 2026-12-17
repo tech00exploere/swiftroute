@@ -33,8 +33,7 @@ class WebSocketManager {
   String get _defaultBaseUrl {
     const customUrl = String.fromEnvironment('WS_URL', defaultValue: '');
     if (customUrl.isNotEmpty) return customUrl;
-    if (kIsWeb) return 'ws://localhost:8080/ws';
-    return 'ws://10.0.2.2:8080/ws';
+    return 'wss://swiftroute-0971.onrender.com/ws';
   }
 
   void connect({required String userId, required String role, String? token, String? initialRoom}) {
