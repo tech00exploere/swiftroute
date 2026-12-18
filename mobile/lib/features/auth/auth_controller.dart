@@ -67,6 +67,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
     defaultValue: '',
   );
 
+  static bool isGoogleWebInitialized = false;
+
   AuthNotifier(this._ref)
       : super(AuthState(
           isAuthenticated: false,
@@ -109,6 +111,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
       } catch (e) {
         debugPrint('Web Google Sign-In event error: $e');
       }
+    });
+    // Trigger GoogleSignInPlugin::initWithParams() on web before web.renderButton() is called.
+    gsi.signInSilently(suppressErrors: true).then<void>((_) {
+      isGoogleWebInitialized = true;
+      state = state.copyWith();
+    }, onError: (_) {
+      isGoogleWebInitialized = true;
+      state = state.copyWith();
     });
   }
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../core/network/dio_client.dart';
+import 'razorpay_checkout.dart';
 
 class PaymentResult {
   final bool isSuccess;
@@ -29,6 +30,15 @@ class PaymentService {
 
   PaymentService({Dio? dio}) : _dio = dio ?? DioClient().dio;
 
+  String _extractError(Object e) {
+    if (e is DioException && e.response?.data is Map) {
+      final serverMsg = e.response?.data['error'] as String?;
+      if (serverMsg != null && serverMsg.isNotEmpty) return serverMsg;
+    }
+    if (e is UnsupportedError && e.message != null) return e.message!;
+    return 'Payment could not be completed. Please try again.';
+  }
+
   Future<PaymentResult> start3StepWalletTopUp({
     required double amountInr,
     required String userPhone,
@@ -43,7 +53,6 @@ class PaymentService {
       final orderRes = await _dio.post('/payments/create-order', data: {
         'amount_inr': amountInr,
         'receipt': 'rcpt_${DateTime.now().millisecondsSinceEpoch}',
-        'key_id': razorpayKeyId,
       });
 
       if (orderRes.statusCode != 200 || orderRes.data['razorpay_order_id'] == null) {
@@ -51,12 +60,37 @@ class PaymentService {
       }
 
       final rzpOrderId = orderRes.data['razorpay_order_id'] as String;
-      final paymentId = 'pay_${DateTime.now().millisecondsSinceEpoch}';
+      final mode = (orderRes.data['mode'] as String?) ?? 'sandbox';
+      final keyId = (orderRes.data['key_id'] as String?) ?? razorpayKeyId;
+      final amountPaise = (orderRes.data['amount_paise'] as num?)?.toInt() ?? (amountInr * 100).round();
+
+      String paymentId;
+      String signature = '';
+      String verifiedOrderId = rzpOrderId;
+
+      if (mode == 'live') {
+        final checkoutRes = await openRazorpayCheckout(
+          keyId: keyId,
+          orderId: rzpOrderId,
+          amountPaise: amountPaise,
+          userEmail: userEmail,
+          userPhone: userPhone,
+        );
+        if (checkoutRes == null) {
+          return PaymentResult(isSuccess: false, error: 'Payment cancelled.');
+        }
+        paymentId = checkoutRes.paymentId;
+        verifiedOrderId = checkoutRes.orderId;
+        signature = checkoutRes.signature;
+      } else {
+        paymentId = 'pay_${DateTime.now().millisecondsSinceEpoch}';
+      }
 
       // Verify payment order & atomically credit MongoDB wallet
       final verifyRes = await _dio.post('/payments/verify', data: {
-        'razorpay_order_id': rzpOrderId,
+        'razorpay_order_id': verifiedOrderId,
         'razorpay_payment_id': paymentId,
+        if (signature.isNotEmpty) 'razorpay_signature': signature,
         'amount_inr': amountInr,
       });
 
@@ -65,7 +99,7 @@ class PaymentService {
         return PaymentResult(
           isSuccess: true,
           paymentId: paymentId,
-          orderId: rzpOrderId,
+          orderId: verifiedOrderId,
           newBalancePaise: newBal,
         );
       } else {
@@ -73,7 +107,7 @@ class PaymentService {
       }
     } catch (e) {
       debugPrint('Error in Payment Gateway Flow: $e');
-      return PaymentResult(isSuccess: false, error: e.toString());
+      return PaymentResult(isSuccess: false, error: _extractError(e));
     }
   }
 }
