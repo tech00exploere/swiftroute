@@ -1,5 +1,8 @@
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+
+final dioClientProvider = Provider<DioClient>((ref) => DioClient());
 
 class DioClient {
   static final DioClient _instance = DioClient._internal();

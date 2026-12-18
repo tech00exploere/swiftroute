@@ -39,7 +39,7 @@ class PaymentService {
     }
 
     try {
-      // Step 1: Create Payment Order on Go Backend (POST /api/v1/payments/create-order)
+      // Create server-persisted Razorpay order
       final orderRes = await _dio.post('/payments/create-order', data: {
         'amount_inr': amountInr,
         'receipt': 'rcpt_${DateTime.now().millisecondsSinceEpoch}',
@@ -53,7 +53,7 @@ class PaymentService {
       final rzpOrderId = orderRes.data['razorpay_order_id'] as String;
       final paymentId = 'pay_${DateTime.now().millisecondsSinceEpoch}';
 
-      // Step 2: Verify payment order & atomically credit MongoDB wallet (POST /api/v1/payments/verify)
+      // Verify payment order & atomically credit MongoDB wallet
       final verifyRes = await _dio.post('/payments/verify', data: {
         'razorpay_order_id': rzpOrderId,
         'razorpay_payment_id': paymentId,

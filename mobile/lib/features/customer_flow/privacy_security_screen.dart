@@ -65,12 +65,12 @@ class _PrivacySecurityScreenState extends State<PrivacySecurityScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Bank-Grade Security Active',
+                                    'Account & Delivery Security',
                                     style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
                                   ),
                                   SizedBox(height: 2),
                                   Text(
-                                    'HS256 JWT • TLS 1.3 Encryption • OTP Lock',
+                                    'HS256 JWT • Server-Verified OTPs • Idempotent Ledger',
                                     style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
                                   ),
                                 ],

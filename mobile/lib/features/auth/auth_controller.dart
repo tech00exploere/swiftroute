@@ -9,8 +9,6 @@ import 'package:swiftroute/features/auth/role_controller.dart';
 import 'package:swiftroute/features/courier_flow/outbox_sync_controller.dart' show databaseProvider;
 import 'package:swiftroute/features/customer_flow/deliveries_screen.dart' show deliveriesProvider;
 
-final dioClientProvider = Provider((ref) => DioClient());
-
 class AuthState {
   final bool isAuthenticated;
   final String userId;

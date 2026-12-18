@@ -13,8 +13,6 @@ import 'package:swiftroute/features/customer_flow/deliveries_screen.dart';
 import 'package:swiftroute/services/geoapify_service.dart';
 import 'package:swiftroute/services/payment_service.dart';
 
-final dioProvider = Provider((ref) => DioClient());
-
 class AddressSuggestion {
   final String title;
   final String subtitle;
@@ -328,7 +326,7 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
     if (!mounted) return;
 
     try {
-      final dio = ref.read(dioProvider).dio;
+      final dio = ref.read(dioClientProvider).dio;
       final selectedService = _services[_selectedServiceIndex];
       final category = selectedService['category'] as String;
       final speed = selectedService['title'] == 'Express Priority' ? 'Priority' : _deliverySpeed;
@@ -408,7 +406,7 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
 
     setState(() => _isBooking = true);
     try {
-      final dio = ref.read(dioProvider).dio;
+      final dio = ref.read(dioClientProvider).dio;
       final selectedService = _services[_selectedServiceIndex];
       final speed = selectedService['title'] == 'Express Priority' ? 'Priority' : _deliverySpeed;
 

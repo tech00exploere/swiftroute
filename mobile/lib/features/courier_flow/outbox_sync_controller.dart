@@ -5,7 +5,6 @@ import 'package:swiftroute/core/network/dio_client.dart';
 import 'package:uuid/uuid.dart';
 
 final databaseProvider = Provider<AppDatabase>((ref) => AppDatabase());
-final dioClientProvider = Provider<DioClient>((ref) => DioClient());
 
 final outboxSyncControllerProvider = StateNotifierProvider<OutboxSyncController, AsyncValue<void>>((ref) {
   final db = ref.watch(databaseProvider);

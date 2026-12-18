@@ -10,8 +10,6 @@ import 'package:swiftroute/core/theme/components.dart';
 import 'package:swiftroute/core/websocket/ws_manager.dart';
 import 'package:swiftroute/features/auth/auth_controller.dart';
 
-final dioClientProvider = Provider((ref) => DioClient());
-
 class CourierScreen extends ConsumerStatefulWidget {
   const CourierScreen({super.key});
 

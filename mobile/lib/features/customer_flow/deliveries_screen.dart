@@ -7,8 +7,6 @@ import 'package:swiftroute/core/theme/app_theme.dart';
 import 'package:swiftroute/core/theme/components.dart';
 import 'package:swiftroute/core/websocket/ws_manager.dart';
 
-final dioClientProvider = Provider((ref) => DioClient());
-
 class DeliveryItem {
   final String id;
   final String status; // SEARCHING, ASSIGNED, PICKED_UP, DELIVERED, CANCELLED
