@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:swiftroute/core/network/dio_client.dart';
 import 'package:swiftroute/core/theme/app_theme.dart';
+import 'package:swiftroute/core/theme/components.dart';
 import 'package:swiftroute/core/websocket/ws_manager.dart';
 import 'package:swiftroute/features/auth/auth_controller.dart';
 import 'package:swiftroute/features/auth/role_controller.dart';
@@ -82,20 +83,23 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
     final currentRole = ref.watch(roleProvider);
     final authState = ref.watch(authProvider);
 
-    final userName = currentRole == AppRole.customer ? 'Priyanshu Sharma' : 'Rajesh Kumar';
-    final userPhone = authState.email.isNotEmpty ? authState.email : (currentRole == AppRole.customer ? '+91 98765 43210' : '+91 91234 56789');
+    final fallbackName = authState.email.isNotEmpty
+        ? authState.email.split('@').first
+        : (currentRole == AppRole.customer ? 'SwiftRoute Customer' : 'SwiftRoute Courier');
+    final userName = authState.name.isNotEmpty ? authState.name : fallbackName;
+    final userPhone = authState.email.isNotEmpty ? authState.email : 'Signed in account';
 
     return ColoredBox(
       color: AppTheme.canvasBg,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        child: ResponsivePageContainer(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             // Sub-Header Title
-            Row(
+            const Row(
               children: [
-                const Text('Profile & Settings', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppTheme.textDark)),
+                Text('Profile & Settings', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppTheme.textDark)),
               ],
             ),
             const SizedBox(height: 12),
@@ -226,16 +230,25 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                           value: currentRole == AppRole.courier,
                           activeThumbColor: AppTheme.warmAmber,
                           activeTrackColor: AppTheme.obsidianslate,
-                          onChanged: (val) async {
-                            final nextRole = val ? AppRole.courier : AppRole.customer;
-                            await ref.read(authProvider.notifier).switchRole(nextRole);
-                            if (!context.mounted) return;
-                            if (val) {
-                              context.go('/courier');
-                            } else {
-                              context.go('/customer');
-                            }
-                          },
+                          onChanged: (!authState.canSwitchToCourier && currentRole == AppRole.customer) || authState.isLoading
+                              ? null
+                              : (val) async {
+                                  final nextRole = val ? AppRole.courier : AppRole.customer;
+                                  final ok = await ref.read(authProvider.notifier).switchRole(nextRole);
+                                  if (!context.mounted) return;
+                                  if (!ok) {
+                                    final err = ref.read(authProvider).error ?? 'Account is not authorized for Courier mode.';
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(err), backgroundColor: Colors.red),
+                                    );
+                                    return;
+                                  }
+                                  if (val) {
+                                    context.go('/courier');
+                                  } else {
+                                    context.go('/customer');
+                                  }
+                                },
                         ),
                       ],
                     ),
@@ -262,10 +275,10 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                             iconBg: const Color(0xFFDCFCE7),
                             iconColor: const Color(0xFF059669),
                             title: 'Saved Addresses',
-                            subtitle: 'Central Hub, Indiranagar & saved locations',
+                            subtitle: 'Manage pickup & drop-off addresses',
                             onTap: () {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Saved addresses: Central Hub, M.G. Road & Indiranagar 100ft Rd')),
+                                const SnackBar(content: Text('Search and select live addresses from the Home booking screen.')),
                               );
                             },
                           ),
@@ -358,9 +371,10 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                               TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
                               ElevatedButton(
                                 key: const Key('confirm_logout_btn'),
-                                onPressed: () {
+                                onPressed: () async {
                                   Navigator.pop(ctx);
-                                  ref.read(authProvider.notifier).logout();
+                                  await ref.read(authProvider.notifier).logout();
+                                  if (!context.mounted) return;
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(content: Text('Logged out successfully.')),
                                   );
@@ -386,6 +400,7 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                 ],
               ),
             ),
+          ),
     );
   }
 

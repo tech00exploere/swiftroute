@@ -11,7 +11,6 @@ class PrivacySecurityScreen extends StatefulWidget {
 class _PrivacySecurityScreenState extends State<PrivacySecurityScreen> {
   bool _highAccuracyGps = true;
   bool _liveTelemetrySharing = true;
-  bool _marketingAlerts = false;
   bool _biometricLock = true;
 
   @override

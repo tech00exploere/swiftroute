@@ -28,7 +28,8 @@ class OutboxSyncController extends StateNotifier<AsyncValue<void>> {
     final pending = await _db.getPendingEvents();
     final seq = pending.length + 1;
 
-    final deliveryId = payload['delivery_id']?.toString() ?? 'order_6501';
+    final deliveryId = payload['delivery_id']?.toString() ?? '';
+    if (deliveryId.isEmpty) return;
     final eventType = payload['status']?.toString() ?? 'PICKED_UP';
 
     await _db.queueEvent(
@@ -65,6 +66,8 @@ class OutboxSyncController extends StateNotifier<AsyncValue<void>> {
       payloadJson: payloadJson,
       sequenceNumber: seq,
     );
+    // Attempt immediate flush; stays queued in SyncOutbox if offline
+    await syncOutboxQueue();
   }
 
   /// Synchronize pending outbox events sequentially with backend

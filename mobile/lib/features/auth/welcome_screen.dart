@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:swiftroute/features/auth/auth_controller.dart';
+import 'package:swiftroute/features/auth/google_sign_in_button.dart';
 import 'package:swiftroute/features/auth/role_controller.dart';
 
 class WelcomeScreen extends ConsumerStatefulWidget {
@@ -13,22 +14,6 @@ class WelcomeScreen extends ConsumerStatefulWidget {
 
 class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
   AppRole _selectedRole = AppRole.customer;
-
-  Future<void> _quickDemoLogin(AppRole role) async {
-    final success = await ref.read(authProvider.notifier).login(
-          role == AppRole.customer ? 'priyanshu@swiftroute.app' : 'rajesh.courier@swiftroute.app',
-          'password123',
-          role,
-        );
-
-    if (mounted && success) {
-      if (role == AppRole.customer) {
-        context.go('/customer');
-      } else {
-        context.go('/courier');
-      }
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -256,73 +241,27 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Option 3 — Google OAuth Sign In
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: OutlinedButton.icon(
-                      onPressed: authState.isLoading
-                          ? null
-                          : () async {
-                              final role = ref.read(roleProvider);
-                              final ok = await ref.read(authProvider.notifier).loginWithGoogle(role);
-                              if (!mounted) return;
-                              if (ok) {
-                                final updatedRole = ref.read(authProvider).role;
-                                if (updatedRole == AppRole.courier) {
-                                  context.go('/courier');
-                                } else {
-                                  context.go('/customer');
-                                }
-                              }
-                            },
-                      icon: Image.network(
-                        'https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg',
-                        height: 20,
-                        errorBuilder: (_, __, ___) => const Icon(Icons.g_mobiledata_rounded, color: Colors.blue, size: 24),
-                      ),
-                      label: const Text('Continue with Google', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Quick Demo One-Tap Sign In Pill
-                  const Text('Quick 1-Tap Portfolio Demo Logins:', style: TextStyle(color: Color(0xFF64748B), fontSize: 11, fontWeight: FontWeight.w500)),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          key: const Key('quick_demo_customer_btn'),
-                          onPressed: authState.isLoading ? null : () => _quickDemoLogin(AppRole.customer),
-                          icon: const Icon(Icons.person_outline, size: 16),
-                          label: const Text('Customer Demo', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: brandBlue,
-                            side: BorderSide(color: brandBlue.withValues(alpha: 0.3)),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          key: const Key('quick_demo_courier_btn'),
-                          onPressed: authState.isLoading ? null : () => _quickDemoLogin(AppRole.courier),
-                          icon: const Icon(Icons.directions_bike_outlined, size: 16),
-                          label: const Text('Courier Demo', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFF059669),
-                            side: BorderSide(color: const Color(0xFF059669).withValues(alpha: 0.3)),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                        ),
-                      ),
-                    ],
+                  // Option 3 — Google OAuth Sign In (web.renderButton() on Web, custom button on Mobile)
+                  buildGoogleSignInButton(
+                    isLoading: authState.isLoading,
+                    onPressed: () async {
+                      final role = ref.read(roleProvider);
+                      final ok = await ref.read(authProvider.notifier).loginWithGoogle(role);
+                      if (!context.mounted) return;
+                      if (ok) {
+                        final updatedRole = ref.read(authProvider).role;
+                        if (updatedRole == AppRole.courier) {
+                          context.go('/courier');
+                        } else {
+                          context.go('/customer');
+                        }
+                      } else {
+                        final err = ref.read(authProvider).error ?? 'Google Sign-In failed.';
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(err), backgroundColor: Colors.red),
+                        );
+                      }
+                    },
                   ),
                   const SizedBox(height: 24),
 

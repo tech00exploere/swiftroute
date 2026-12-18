@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:swiftroute/core/network/dio_client.dart';
 import 'package:swiftroute/core/theme/app_theme.dart';
+import 'package:swiftroute/core/theme/components.dart';
 import 'package:swiftroute/core/websocket/ws_manager.dart';
 
 final dioClientProvider = Provider((ref) => DioClient());
@@ -109,6 +110,14 @@ class DeliveriesNotifier extends StateNotifier<DeliveriesState> {
 
   void setFilter(int index) {
     state = state.copyWith(selectedFilterIndex: index);
+  }
+
+  void clearOrders() {
+    state = DeliveriesState(
+      orders: const [],
+      selectedFilterIndex: 0,
+      isLoading: false,
+    );
   }
 
   Future<void> fetchOrders() async {
@@ -233,50 +242,46 @@ class DeliveriesScreen extends ConsumerWidget {
 
           // Pull-to-refresh Order List
           Expanded(
-            child: RefreshIndicator(
-              onRefresh: notifier.fetchOrders,
-              color: AppTheme.obsidianslate,
-              child: filteredList.isEmpty
-                  ? ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      children: [
-                        const SizedBox(height: 60),
-                        Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24.0),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: AppTheme.maxContentWidth),
+                child: RefreshIndicator(
+                  onRefresh: notifier.fetchOrders,
+                  color: AppTheme.obsidianslate,
+                  child: deliveriesState.isLoading && filteredList.isEmpty
+                      ? ListView(
+                          padding: const EdgeInsets.all(16),
+                          children: const [
+                            SkeletonCard(height: 128),
+                            SkeletonCard(height: 128),
+                            SkeletonCard(height: 128),
+                          ],
+                        )
+                      : filteredList.isEmpty
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(16, 40, 16, 24),
                               children: [
-                                const Icon(Icons.inbox_outlined, size: 56, color: AppTheme.textMuted),
-                                const SizedBox(height: 14),
-                                const Text('No Deliveries Found', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
-                                const SizedBox(height: 4),
-                                const Text('You have no active or past deliveries yet.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textMuted, fontSize: 13)),
-                                const SizedBox(height: 20),
-                                ElevatedButton.icon(
-                                  onPressed: () => context.go('/customer'),
-                                  icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-                                  label: const Text('Book Your First Delivery', style: TextStyle(fontWeight: FontWeight.bold)),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppTheme.obsidianslate,
-                                    foregroundColor: Colors.white,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                  ),
+                                EmptyStateCard(
+                                  icon: Icons.inbox_outlined,
+                                  title: 'No Deliveries Found',
+                                  subtitle: 'You have no active or past deliveries in this tab yet.',
+                                  actionLabel: 'Book Your First Delivery',
+                                  actionIcon: Icons.add_location_alt_outlined,
+                                  onAction: () => context.go('/customer'),
                                 ),
                               ],
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.all(16),
+                              itemCount: filteredList.length,
+                              itemBuilder: (context, index) {
+                                final order = filteredList[index];
+                                return _buildDeliveryCard(context, order);
+                              },
                             ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: filteredList.length,
-                      itemBuilder: (context, index) {
-                        final order = filteredList[index];
-                        return _buildDeliveryCard(context, order);
-                      },
-                    ),
+                ),
+              ),
             ),
           ),
         ],

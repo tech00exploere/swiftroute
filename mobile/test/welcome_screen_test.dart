@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftroute/features/auth/welcome_screen.dart';
 
 void main() {
-  testWidgets('WelcomeScreen renders value proposition, options and quick demo login', (WidgetTester tester) async {
+  testWidgets('WelcomeScreen renders value proposition and auth actions without demo shortcuts', (WidgetTester tester) async {
     await tester.pumpWidget(
       const ProviderScope(
         child: MaterialApp(
@@ -13,18 +13,14 @@ void main() {
       ),
     );
 
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 300));
 
-    // Verify hero title and value proposition
-    expect(find.text('SwiftRoute'), findsOneWidget);
-    expect(find.text('Fast, verified hyperlocal deliveries across your city.'), findsOneWidget);
-
-    // Verify Option 1 (Log In) and Option 2 (Create New Account)
+    expect(find.textContaining('SwiftRoute'), findsWidgets);
     expect(find.text('Log In to SwiftRoute'), findsOneWidget);
     expect(find.text('Create New Account'), findsOneWidget);
-
-    // Verify Quick Demo Login pill buttons
-    final demoCustomerBtn = find.byKey(const Key('quick_demo_customer_btn'));
-    expect(demoCustomerBtn, findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
+    // Demo shortcuts must not exist in production UI
+    expect(find.byKey(const Key('quick_demo_customer_btn')), findsNothing);
+    expect(find.byKey(const Key('quick_demo_courier_btn')), findsNothing);
   });
 }

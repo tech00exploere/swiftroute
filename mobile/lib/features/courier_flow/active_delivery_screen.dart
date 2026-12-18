@@ -7,9 +7,22 @@ import 'package:swiftroute/core/location/location_service.dart';
 import 'package:swiftroute/core/location/route_service.dart';
 import 'package:swiftroute/core/network/dio_client.dart';
 import 'package:swiftroute/core/theme/app_theme.dart';
+import 'package:swiftroute/core/theme/components.dart';
 import 'package:swiftroute/core/websocket/ws_manager.dart';
 import 'package:swiftroute/features/courier_flow/outbox_sync_controller.dart';
 import 'package:swiftroute/widgets/live_delivery_map.dart';
+
+/// Parses GET /api/v1/courier/active-job supporting both the batched `orders` array (up to 5) and single `order`.
+List<Map<String, dynamic>> parseActiveJobsResponse(Map<String, dynamic> data) {
+  final rawOrders = data['orders'] as List?;
+  if (rawOrders != null) {
+    return rawOrders.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+  if (data['order'] != null) {
+    return [Map<String, dynamic>.from(data['order'] as Map)];
+  }
+  return <Map<String, dynamic>>[];
+}
 
 class ActiveDeliveryScreen extends ConsumerStatefulWidget {
   const ActiveDeliveryScreen({super.key, this.activeOrderId});
@@ -94,13 +107,8 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
     try {
       final dio = DioClient().dio;
       final response = await dio.get('/courier/active-job');
-      if (response.statusCode == 200) {
-        final rawOrders = response.data['orders'] as List?;
-        final parsed = rawOrders != null
-            ? rawOrders.map((e) => Map<String, dynamic>.from(e as Map)).toList()
-            : (response.data['order'] != null
-                ? [Map<String, dynamic>.from(response.data['order'] as Map)]
-                : <Map<String, dynamic>>[]);
+      if (response.statusCode == 200 && response.data is Map) {
+        final parsed = parseActiveJobsResponse(Map<String, dynamic>.from(response.data as Map));
 
         if (parsed.isNotEmpty) {
           if (mounted) {
@@ -184,7 +192,7 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
             'lat': pos.latitude,
             'lng': pos.longitude,
             'heading': heading,
-          }).catchError((_) {});
+          }).then<void>((_) {}, onError: (_) {});
         }
       },
     );
@@ -311,87 +319,108 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 440),
-        decoration: BoxDecoration(
-          color: AppTheme.canvasBg,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: const [AppTheme.cardShadow],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: Scaffold(
-            backgroundColor: AppTheme.canvasBg,
-            appBar: AppBar(
-              title: const Text('Active Delivery Job', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.textDark)),
-              backgroundColor: Colors.white,
-              elevation: 0,
-            ),
-            body: _isLoading
-                ? const Center(child: CircularProgressIndicator(color: AppTheme.obsidianslate))
-                : (_activeJobOrder == null
-                    ? SingleChildScrollView(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
+    return ColoredBox(
+      color: AppTheme.canvasBg,
+      child: _isLoading
+          ? const SingleChildScrollView(
+              child: ResponsivePageContainer(
+                child: Column(
+                  children: [
+                    SkeletonCard(height: 150),
+                    SkeletonCard(height: 210),
+                    SkeletonCard(height: 160),
+                  ],
+                ),
+              ),
+            )
+          : (_activeJobOrder == null
+              ? SingleChildScrollView(
+                  child: ResponsivePageContainer(
+                    padding: const EdgeInsets.fromLTRB(16, 36, 16, 24),
+                    child: EmptyStateCard(
+                      icon: Icons.check_circle_outline_rounded,
+                      title: 'No Active Delivery',
+                      subtitle:
+                          'All claimed jobs are complete. Return to the Dispatch Radar to accept new parcels.',
+                      actionLabel: 'Return to Courier Radar',
+                      actionIcon: Icons.radar_rounded,
+                      onAction: () => context.go('/courier'),
+                    ),
+                  ),
+                )
+              : SingleChildScrollView(
+                  child: ResponsivePageContainer(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const SizedBox(height: 40),
-                            Container(
-                              padding: const EdgeInsets.all(20),
-                              decoration: const BoxDecoration(color: AppTheme.statusDeliveredBg, shape: BoxShape.circle),
-                              child: const Icon(Icons.check_circle_outline_rounded, size: 54, color: AppTheme.statusDeliveredText),
+                            Text(
+                              _activeJobs.length > 1
+                                  ? 'Active Batch (${_selectedJobIndex + 1}/${_activeJobs.length})'
+                                  : 'Active Delivery Job',
+                              style: AppTheme.headingLg,
                             ),
-                            const SizedBox(height: 16),
-                            const Text('No Active Delivery', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textDark)),
-                            const SizedBox(height: 6),
-                            const Text('All claimed jobs are complete. Return to the Radar to accept new dispatches.', textAlign: TextAlign.center, style: TextStyle(color: AppTheme.textMuted, fontSize: 13)),
-                            const SizedBox(height: 24),
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton.icon(
-                                onPressed: () => context.go('/courier'),
-                                icon: const Icon(Icons.radar_rounded),
-                                label: const Text('Return to Courier Radar', style: TextStyle(fontWeight: FontWeight.bold)),
-                                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.obsidianslate, foregroundColor: Colors.white),
-                              ),
+                            IconButton(
+                              onPressed: _fetchActiveJob,
+                              tooltip: 'Refresh active jobs',
+                              icon: const Icon(Icons.refresh_rounded, color: AppTheme.obsidianslate),
                             ),
                           ],
                         ),
-                      )
-                    : SingleChildScrollView(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (_activeJobs.length > 1) ...[
-                              const Text(
-                                'DELIVERY BATCH',
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textMuted, letterSpacing: 0.6),
-                              ),
-                              const SizedBox(height: 8),
-                              SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: List.generate(_activeJobs.length, (idx) {
-                                    final job = _activeJobs[idx];
-                                    final isSelected = idx == _selectedJobIndex;
-                                    final jId = (job['id'] as String?) ?? '';
-                                    final shortId = jId.length > 6 ? jId.substring(0, 6) : jId;
-                                    final pkg = (job['package_type'] as String?) ?? 'Parcel';
-                                    return GestureDetector(
-                                      onTap: () => _selectJob(idx),
-                                      child: Container(
-                                        margin: const EdgeInsets.only(right: 8),
-                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                        decoration: BoxDecoration(
-                                          color: isSelected ? AppTheme.obsidianslate : Colors.white,
-                                          borderRadius: BorderRadius.circular(12),
-                                          border: Border.all(
-                                            color: isSelected ? AppTheme.warmAmber : AppTheme.borderSubtle,
-                                            width: isSelected ? 1.5 : 1,
+                        const SizedBox(height: 10),
+                        if (_activeJobs.length > 1) ...[
+                          const Text(
+                            'SWITCH PARCEL IN BATCH (UP TO 5)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textMuted,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 50,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: _activeJobs.length,
+                              separatorBuilder: (_, __) => const SizedBox(width: 8),
+                              itemBuilder: (context, idx) {
+                                final job = _activeJobs[idx];
+                                final isSelected = idx == _selectedJobIndex;
+                                final jId = (job['id'] as String?) ?? '';
+                                final shortId = jId.length > 6 ? jId.substring(0, 6) : jId;
+                                final pkg = (job['package_type'] as String?) ?? 'Parcel';
+                                final st = (job['status'] as String?) ?? 'ASSIGNED';
+                                final isInTransit = st == 'PICKED_UP' || st == 'IN_TRANSIT';
+                                return InkWell(
+                                  onTap: () => _selectJob(idx),
+                                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                    decoration: BoxDecoration(
+                                      color: isSelected ? AppTheme.obsidianslate : AppTheme.cardWhite,
+                                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                                      border: Border.all(
+                                        color: isSelected ? AppTheme.warmAmber : AppTheme.borderSubtle,
+                                        width: isSelected ? 1.5 : 1,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            color: isInTransit ? AppTheme.emeraldLight : AppTheme.warmAmber,
+                                            shape: BoxShape.circle,
                                           ),
                                         ),
-                                        child: Text(
+                                        const SizedBox(width: 8),
+                                        Text(
                                           'Parcel ${idx + 1} (#$shortId) • $pkg',
                                           style: TextStyle(
                                             color: isSelected ? Colors.white : AppTheme.textDark,
@@ -399,13 +428,15 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                                             fontWeight: FontWeight.bold,
                                           ),
                                         ),
-                                      ),
-                                    );
-                                  }),
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                            ],
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
 
                             // Active Job Header Card
                             Container(
@@ -659,10 +690,8 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                             ),
                           ],
                         ),
-                      )),
-          ),
-        ),
-      ),
+                      ),
+                    )),
     );
   }
 }

@@ -11,9 +11,12 @@ class WebSocketManager {
   WebSocketManager._internal();
 
   WebSocketChannel? _channel;
+  StreamSubscription? _channelSub;
   Timer? _reconnectTimer;
   Timer? _pingTimer;
   bool _isConnected = false;
+  bool _isConnecting = false;
+  bool _shouldReconnect = false;
   int _reconnectAttempts = 0;
 
   String? _userId;
@@ -40,6 +43,7 @@ class WebSocketManager {
     final identityChanged = _userId != userId || _role != role || (token != null && _token != token);
     _userId = userId;
     _role = role;
+    _shouldReconnect = true;
     if (token != null && token.isNotEmpty) {
       _token = token;
     }
@@ -47,44 +51,53 @@ class WebSocketManager {
       _joinedRooms.add(initialRoom);
     }
 
-    if (identityChanged && _isConnected) {
+    if (identityChanged && (_isConnected || _isConnecting)) {
       _reconnectTimer?.cancel();
       _pingTimer?.cancel();
+      _channelSub?.cancel();
       _channel?.sink.close();
       _isConnected = false;
+      _isConnecting = false;
     }
 
     _doConnect();
   }
 
-  void _doConnect() {
-    if (_isConnected || _userId == null) return;
+  Future<void> _doConnect() async {
+    if (_isConnected || _isConnecting || _userId == null || _token == null || _token!.isEmpty) return;
+    _isConnecting = true;
 
     final baseUrl = _defaultBaseUrl;
     final initialRoomParam = _joinedRooms.isNotEmpty ? _joinedRooms.first : '';
     final queryParams = <String, String>{
-      'user_id': _userId!,
-      'role': _role ?? 'CUSTOMER',
+      'token': _token!,
       if (initialRoomParam.isNotEmpty) 'room_id': initialRoomParam,
-      if (_token != null && _token!.isNotEmpty) 'token': _token!,
     };
     final uri = Uri.parse(baseUrl).replace(queryParameters: queryParams);
 
     try {
-      _channel = WebSocketChannel.connect(uri);
+      final channel = WebSocketChannel.connect(uri);
+      _channel = channel;
+      await channel.ready;
+      if (!_shouldReconnect || _channel != channel) {
+        channel.sink.close();
+        _isConnecting = false;
+        return;
+      }
+
       _isConnected = true;
+      _isConnecting = false;
       _reconnectAttempts = 0;
       _connectionStateController.add(true);
 
-      // Start ping heartbeat
       _startHeartbeat();
 
-      // Re-join active rooms on reconnect
       for (final room in _joinedRooms) {
         send({'type': 'join_room', 'room_id': room});
       }
 
-      _channel!.stream.listen(
+      _channelSub?.cancel();
+      _channelSub = channel.stream.listen(
         (data) {
           try {
             final decoded = jsonDecode(data as String) as Map<String, dynamic>;
@@ -100,6 +113,7 @@ class WebSocketManager {
         },
       );
     } catch (e) {
+      _isConnecting = false;
       debugPrint('Failed to connect WebSocket: $e');
       _handleDisconnect();
     }
@@ -116,9 +130,12 @@ class WebSocketManager {
 
   void _handleDisconnect() {
     _isConnected = false;
+    _isConnecting = false;
     _connectionStateController.add(false);
     _pingTimer?.cancel();
     _reconnectTimer?.cancel();
+
+    if (!_shouldReconnect || _token == null || _token!.isEmpty) return;
 
     // Exponential backoff: 1s -> 2s -> 4s -> 8s -> max 30s
     final backoffSeconds = min(pow(2, _reconnectAttempts).toInt(), 30);
@@ -174,8 +191,11 @@ class WebSocketManager {
   }
 
   void disconnect() {
+    _shouldReconnect = false;
+    _isConnecting = false;
     _pingTimer?.cancel();
     _reconnectTimer?.cancel();
+    _channelSub?.cancel();
     _channel?.sink.close();
     _isConnected = false;
     _userId = null;

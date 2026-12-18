@@ -23,7 +23,10 @@ class GeoapifyPlace {
   factory GeoapifyPlace.fromFeature(Map<String, dynamic> feature) {
     final props = (feature['properties'] as Map<String, dynamic>?) ?? {};
     final geom = (feature['geometry'] as Map<String, dynamic>?) ?? {};
-    final coords = (geom['coordinates'] as List<dynamic>?) ?? [77.5946, 12.9716];
+    final coords = geom['coordinates'] as List<dynamic>?;
+    if (coords == null || coords.length < 2) {
+      throw const FormatException('Missing coordinates in geocoding feature');
+    }
     final rank = props['rank'] as Map<String, dynamic>?;
 
     final formattedStr = props['formatted']?.toString() ?? '';
@@ -85,10 +88,12 @@ class GeoapifyService {
         final data = response.data as Map<String, dynamic>;
         final features = (data['features'] as List<dynamic>?) ?? [];
         if (features.isNotEmpty) {
-          return features.map((f) {
+          final results = <GeoapifyPlace>[];
+          for (final f in features) {
             final props = (f['properties'] as Map<String, dynamic>?) ?? {};
             final geom = (f['geometry'] as Map<String, dynamic>?) ?? {};
-            final coords = (geom['coordinates'] as List<dynamic>?) ?? [77.5946, 12.9716];
+            final coords = geom['coordinates'] as List<dynamic>?;
+            if (coords == null || coords.length < 2) continue;
 
             final name = (props['name'] as String?) ?? trimmed;
             final street = (props['street'] as String?) ?? '';
@@ -103,7 +108,7 @@ class GeoapifyService {
             final subtitle = subParts.join(', ');
             final formatted = subtitle.isNotEmpty ? '$name, $subtitle' : name;
 
-            return GeoapifyPlace(
+            results.add(GeoapifyPlace(
               placeId: 'photon_${coords[0]}_${coords[1]}',
               title: name,
               subtitle: subtitle,
@@ -113,8 +118,9 @@ class GeoapifyService {
                 (coords[0] as num).toDouble(),
               ),
               confidence: 0.95,
-            );
-          }).toList();
+            ));
+          }
+          if (results.isNotEmpty) return results;
         }
       }
     } catch (e) {
@@ -168,51 +174,32 @@ class GeoapifyService {
       debugPrint('Nominatim geocoding error: $e');
     }
 
-    // 3. Backend AI Address Parser Fallback (POST /api/v1/ai/parse-address)
+    // 3. Backend Nominatim Address Parser Fallback (POST /api/v1/ai/parse-address)
     try {
       final backendDio = DioClient().dio;
       final response = await backendDio.post('/ai/parse-address', data: {'raw_address': trimmed});
       if (response.statusCode == 200 && response.data != null) {
         final coords = response.data['coordinates'] as List?;
-        final normalized = response.data['normalized_address'] as String? ?? trimmed;
-        final lat = coords != null && coords.length >= 2 ? (coords[1] as num).toDouble() : (biasLat ?? 12.9716);
-        final lon = coords != null && coords.length >= 2 ? (coords[0] as num).toDouble() : (biasLon ?? 77.5946);
+        if (coords != null && coords.length >= 2) {
+          final normalized = response.data['normalized_address'] as String? ?? trimmed;
+          final lat = (coords[1] as num).toDouble();
+          final lon = (coords[0] as num).toDouble();
 
-        return [
-          GeoapifyPlace(
-            placeId: 'backend_ai_${DateTime.now().millisecondsSinceEpoch}',
-            title: trimmed,
-            subtitle: normalized,
-            formatted: '$trimmed ($normalized)',
-            coordinates: LatLng(lat, lon),
-            confidence: 0.98,
-          ),
-        ];
+          return [
+            GeoapifyPlace(
+              placeId: 'backend_nom_${DateTime.now().millisecondsSinceEpoch}',
+              title: trimmed,
+              subtitle: normalized,
+              formatted: normalized,
+              coordinates: LatLng(lat, lon),
+              confidence: 0.9,
+            ),
+          ];
+        }
       }
     } catch (_) {}
 
-    // 4. Instant Dynamic Location Guessing Fallback (Guarantees user is NEVER stuck)
-    final fallbackLat = biasLat ?? 12.9716;
-    final fallbackLon = biasLon ?? 77.5946;
-
-    return [
-      GeoapifyPlace(
-        placeId: 'guess_1',
-        title: trimmed,
-        subtitle: 'Selected City Location',
-        formatted: '$trimmed, India',
-        coordinates: LatLng(fallbackLat, fallbackLon),
-        confidence: 0.85,
-      ),
-      GeoapifyPlace(
-        placeId: 'guess_2',
-        title: '$trimmed Central Hub',
-        subtitle: 'Main Express Route',
-        formatted: '$trimmed Central Hub, Express Way',
-        coordinates: LatLng(fallbackLat + 0.015, fallbackLon + 0.015),
-        confidence: 0.80,
-      ),
-    ];
+    return [];
   }
 
   int min(int a, int b) => a < b ? a : b;

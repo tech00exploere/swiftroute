@@ -20,9 +20,14 @@ class PaymentResult {
 }
 
 class PaymentService {
-  static const String razorpayKeyId = 'rzp_test_UCioeEWAgIhpg6';
+  static const String razorpayKeyId = String.fromEnvironment(
+    'RAZORPAY_KEY_ID',
+    defaultValue: '',
+  );
 
-  final Dio _dio = DioClient().dio;
+  final Dio _dio;
+
+  PaymentService({Dio? dio}) : _dio = dio ?? DioClient().dio;
 
   Future<PaymentResult> start3StepWalletTopUp({
     required double amountInr,

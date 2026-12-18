@@ -6,6 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:swiftroute/core/location/location_service.dart';
 import 'package:swiftroute/core/network/dio_client.dart';
 import 'package:swiftroute/core/theme/app_theme.dart';
+import 'package:swiftroute/core/theme/components.dart';
+import 'package:swiftroute/core/websocket/ws_manager.dart';
+import 'package:swiftroute/features/auth/auth_controller.dart';
 import 'package:swiftroute/features/customer_flow/deliveries_screen.dart';
 import 'package:swiftroute/services/geoapify_service.dart';
 import 'package:swiftroute/services/payment_service.dart';
@@ -48,6 +51,7 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
 
   // Geocoding State
   Timer? _searchDebounce;
+  StreamSubscription? _wsSub;
   bool _isSearching = false;
 
   int _selectedServiceIndex = 0;
@@ -59,7 +63,6 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
   // Authoritative Backend Quote Data
   String? _currentQuoteID;
   double _routeDistanceMeters = 0.0;
-  int _estimatedDurationMins = 0;
   int _totalFarePaise = 0;
 
   final List<Map<String, dynamic>> _services = [
@@ -102,7 +105,37 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _wsSub = WebSocketManager().messages.listen((msg) {
+      if (!mounted) return;
+      final type = msg['type'] as String?;
+      if (type == 'offer_expired') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Order expired with no courier claim. Fare refunded to your wallet.'),
+            backgroundColor: Color(0xFFD97706),
+          ),
+        );
+        ref.read(deliveriesProvider.notifier).fetchOrders();
+      } else if (type == 'wallet_updated') {
+        final balPaise = (msg['wallet_balance_paise'] as num?)?.toInt();
+        if (balPaise != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Wallet updated: ₹${(balPaise / 100.0).toStringAsFixed(2)}'),
+              backgroundColor: const Color(0xFF059669),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
+      }
+    });
+  }
+
+  @override
   void dispose() {
+    _wsSub?.cancel();
     _hideOverlay();
     _searchDebounce?.cancel();
     _pickupController.dispose();
@@ -323,7 +356,6 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
       setState(() {
         _currentQuoteID = quote['quote_id'];
         _routeDistanceMeters = (quote['route_distance_meters'] as num).toDouble();
-        _estimatedDurationMins = quote['estimated_duration_mins'] as int;
         _totalFarePaise = quote['total_fare_paise'] as int;
         _isBackendConnected = true;
       });
@@ -341,11 +373,12 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
 
     setState(() => _isBooking = true);
     try {
+      final auth = ref.read(authProvider);
       final paymentService = PaymentService();
       final result = await paymentService.start3StepWalletTopUp(
         amountInr: fare > 0 ? fare : 100.0,
-        userPhone: '+91 98765 43210',
-        userEmail: 'priyanshu@swiftroute.app',
+        userPhone: '',
+        userEmail: auth.email,
       );
 
       if (!mounted) return;
@@ -436,85 +469,119 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
   void _showInsufficientBalanceSheet(double shortfallInr, double requiredInr, double currentInr) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.all(24),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Insufficient Wallet Balance', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textDark)),
-                  IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Your current balance (₹${currentInr.toStringAsFixed(2)}) is less than the required fare (₹${requiredInr.toStringAsFixed(2)}).',
-                style: const TextStyle(color: AppTheme.textMuted, fontSize: 13, height: 1.4),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppTheme.statusSearchingBg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.warmAmber),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Top-Up Amount Needed:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.statusSearchingText)),
-                    Text('₹${shortfallInr.toStringAsFixed(2)}', style: AppTheme.currencyStyle(fontSize: 18, color: AppTheme.statusSearchingText)),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    final paymentService = PaymentService();
-                    final result = await paymentService.start3StepWalletTopUp(
-                      amountInr: shortfallInr > 0 ? shortfallInr : 100.0,
-                      userPhone: '+91 98765 43210',
-                      userEmail: 'priyanshu@swiftroute.app',
-                    );
-
-                    if (!mounted) return;
-                    if (result.isSuccess) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('Top-up completed (+₹${shortfallInr.toStringAsFixed(2)})! Auto-booking delivery now.'),
-                          backgroundColor: const Color(0xFF059669),
+        bool isProcessingTopUp = false;
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+                child: Container(
+                  padding: const EdgeInsets.all(24),
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Insufficient Wallet Balance', style: AppTheme.headingMd),
+                          IconButton(
+                            onPressed: isProcessingTopUp ? null : () => Navigator.pop(ctx),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Your current balance (₹${currentInr.toStringAsFixed(2)}) is less than the required fare (₹${requiredInr.toStringAsFixed(2)}).',
+                        style: AppTheme.caption,
+                      ),
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppTheme.statusSearchingBg,
+                          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                          border: Border.all(color: AppTheme.warmAmber),
                         ),
-                      );
-                      _bookDelivery();
-                    }
-                  },
-                  icon: const Icon(Icons.payment_rounded, color: AppTheme.warmAmber, size: 20),
-                  label: Text(
-                    'Add ₹${shortfallInr.toStringAsFixed(2)} via Razorpay & Book',
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.obsidianslate,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Top-Up Amount Needed:',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.statusSearchingText),
+                            ),
+                            Text(
+                              '₹${shortfallInr.toStringAsFixed(2)}',
+                              style: AppTheme.currencyStyle(fontSize: 18, color: AppTheme.statusSearchingText),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 50,
+                        child: ElevatedButton.icon(
+                          onPressed: isProcessingTopUp
+                              ? null
+                              : () async {
+                                  setSheetState(() => isProcessingTopUp = true);
+                                  final auth = ref.read(authProvider);
+                                  final paymentService = PaymentService();
+                                  final result = await paymentService.start3StepWalletTopUp(
+                                    amountInr: shortfallInr > 0 ? shortfallInr : 100.0,
+                                    userPhone: '',
+                                    userEmail: auth.email,
+                                  );
+
+                                  if (!mounted) return;
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  if (result.isSuccess) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text('Top-up completed (+₹${shortfallInr.toStringAsFixed(2)})! Retrying booking with quote...'),
+                                        backgroundColor: AppTheme.successGreen,
+                                      ),
+                                    );
+                                    await _bookDelivery();
+                                  } else {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(result.error ?? 'Wallet top-up failed.'),
+                                        backgroundColor: AppTheme.errorRed,
+                                      ),
+                                    );
+                                  }
+                                },
+                          icon: isProcessingTopUp
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Icon(Icons.payment_rounded, color: AppTheme.warmAmber, size: 20),
+                          label: Text(
+                            isProcessingTopUp
+                                ? 'Processing Razorpay Top-Up...'
+                                : 'Add ₹${shortfallInr.toStringAsFixed(2)} via Razorpay & Book',
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
@@ -529,10 +596,10 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
     return ColoredBox(
       color: AppTheme.canvasBg,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        child: ResponsivePageContainer(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
                   // 1. Pickup & Dropoff Address Route Card with Vertical Connector Line
                   CompositedTransformTarget(
                     link: _layerLink,
@@ -913,6 +980,7 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                 ],
               ),
             ),
+          ),
     );
   }
 }

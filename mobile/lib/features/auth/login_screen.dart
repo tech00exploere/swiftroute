@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:swiftroute/core/theme/app_theme.dart';
 import 'package:swiftroute/features/auth/auth_controller.dart';
+import 'package:swiftroute/features/auth/google_sign_in_button.dart';
 import 'package:swiftroute/features/auth/role_controller.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -17,8 +17,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   AppRole _selectedRole = AppRole.customer;
 
   // Login Form Controllers
-  final TextEditingController _loginEmailController = TextEditingController(text: 'priyanshu@swiftroute.app');
-  final TextEditingController _loginPasswordController = TextEditingController(text: 'password123');
+  final TextEditingController _loginEmailController = TextEditingController();
+  final TextEditingController _loginPasswordController = TextEditingController();
 
   // Sign Up Form Controllers
   final TextEditingController _nameController = TextEditingController();
@@ -46,10 +46,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     if (!mounted) return;
     if (success) {
-      if (_selectedRole == AppRole.customer) {
-        context.go('/customer');
-      } else {
+      final returnedRole = ref.read(authProvider).role;
+      if (returnedRole == AppRole.courier) {
         context.go('/courier');
+      } else {
+        context.go('/customer');
       }
     } else {
       final err = ref.read(authProvider).error ?? 'Invalid email or password.';
@@ -85,10 +86,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           backgroundColor: const Color(0xFF059669),
         ),
       );
-      if (_selectedRole == AppRole.customer) {
-        context.go('/customer');
-      } else {
+      final returnedRole = ref.read(authProvider).role;
+      if (returnedRole == AppRole.courier) {
         context.go('/courier');
+      } else {
+        context.go('/customer');
       }
     } else {
       final err = ref.read(authProvider).error ?? 'Unable to create account.';
@@ -96,18 +98,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         SnackBar(content: Text(err), backgroundColor: Colors.red),
       );
     }
-  }
-
-  void _fillDemoCredentials(AppRole role) {
-    setState(() {
-      _activeTab = 0;
-      _selectedRole = role;
-      if (role == AppRole.customer) {
-        _loginEmailController.text = 'priyanshu@swiftroute.app';
-      } else {
-        _loginEmailController.text = 'rajesh.courier@swiftroute.app';
-      }
-    });
   }
 
   @override
@@ -316,40 +306,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
-
-                    // Quick Demo Login Chips
-                    const Text('Quick 1-Tap Portfolio Demo Logins:', style: TextStyle(color: Color(0xFF64748B), fontSize: 11, fontWeight: FontWeight.w500)),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _fillDemoCredentials(AppRole.customer),
-                            icon: const Icon(Icons.person_outline, size: 16),
-                            label: const Text('Customer Demo', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: brandBlue,
-                              side: BorderSide(color: brandBlue.withValues(alpha: 0.3)),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _fillDemoCredentials(AppRole.courier),
-                            icon: const Icon(Icons.directions_bike_outlined, size: 16),
-                            label: const Text('Courier Demo', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFF059669),
-                              side: BorderSide(color: const Color(0xFF059669).withValues(alpha: 0.3)),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
                     const SizedBox(height: 20),
 
                     // Submit Sign In Button
@@ -374,36 +330,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: OutlinedButton.icon(
-                        onPressed: authState.isLoading
-                            ? null
-                            : () async {
-                                final role = ref.read(roleProvider);
-                                final ok = await ref.read(authProvider.notifier).loginWithGoogle(role);
-                                if (!mounted) return;
-                                if (ok) {
-                                  final updatedRole = ref.read(authProvider).role;
-                                  if (updatedRole == AppRole.courier) {
-                                    context.go('/courier');
-                                  } else {
-                                    context.go('/customer');
-                                  }
-                                }
-                              },
-                        icon: Image.network(
-                          'https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg',
-                          height: 20,
-                          errorBuilder: (_, __, ___) => const Icon(Icons.g_mobiledata_rounded, color: Colors.blue, size: 24),
-                        ),
-                        label: Text('Continue with Google', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark)),
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: Color(0xFFCBD5E1)),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        ),
-                      ),
+                    buildGoogleSignInButton(
+                      isLoading: authState.isLoading,
+                      onPressed: () async {
+                        final role = ref.read(roleProvider);
+                        final ok = await ref.read(authProvider.notifier).loginWithGoogle(role);
+                        if (!context.mounted) return;
+                        if (ok) {
+                          final updatedRole = ref.read(authProvider).role;
+                          if (updatedRole == AppRole.courier) {
+                            context.go('/courier');
+                          } else {
+                            context.go('/customer');
+                          }
+                        } else {
+                          final err = ref.read(authProvider).error ?? 'Google Sign-In failed.';
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(err), backgroundColor: Colors.red),
+                          );
+                        }
+                      },
                     ),
                   ] else ...[
                     // 5. TAB 1: CREATE ACCOUNT FORM

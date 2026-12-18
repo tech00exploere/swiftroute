@@ -53,7 +53,7 @@ class AppDatabase extends _$AppDatabase {
     required String payloadJson,
     required int sequenceNumber,
   }) async {
-    into(syncOutbox).insert(
+    await into(syncOutbox).insert(
       SyncOutboxCompanion.insert(
         eventId: eventId,
         deliveryId: deliveryId,
@@ -86,6 +86,12 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> removeEvent(String eventId) async {
-    (delete(syncOutbox)..where((t) => t.eventId.equals(eventId))).go();
+    await (delete(syncOutbox)..where((t) => t.eventId.equals(eventId))).go();
+  }
+
+  /// Clears all locally persisted orders and sync outbox rows on logout or account switch.
+  Future<void> clearAllLocalData() async {
+    await delete(cachedOrders).go();
+    await delete(syncOutbox).go();
   }
 }

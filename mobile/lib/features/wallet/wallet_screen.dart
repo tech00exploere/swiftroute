@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:swiftroute/core/network/dio_client.dart';
 import 'package:swiftroute/core/theme/app_theme.dart';
+import 'package:swiftroute/core/theme/components.dart';
 import 'package:swiftroute/core/websocket/ws_manager.dart';
+import 'package:swiftroute/features/auth/auth_controller.dart';
 import 'package:swiftroute/features/auth/role_controller.dart';
 import 'package:swiftroute/services/payment_service.dart';
 
@@ -33,6 +35,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
       if (!mounted) return;
       final type = msg['type'] as String?;
       if (type == 'wallet_updated' ||
+          type == 'offer_expired' ||
           type == 'order_assigned' ||
           type == 'delivery_completed' ||
           type == 'order_status_changed') {
@@ -93,11 +96,12 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
   Future<void> _executeTopUp([double amountInr = 500.0]) async {
     setState(() => _isLoading = true);
     try {
+      final auth = ref.read(authProvider);
       final paymentService = PaymentService();
       final result = await paymentService.start3StepWalletTopUp(
         amountInr: amountInr,
-        userPhone: '+91 98765 43210',
-        userEmail: 'priyanshu@swiftroute.app',
+        userPhone: '',
+        userEmail: auth.email,
       );
 
       if (!mounted) return;
@@ -146,10 +150,10 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
     return ColoredBox(
       color: AppTheme.canvasBg,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        child: ResponsivePageContainer(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             // Sub-Header Title
             Row(
               children: [
@@ -309,35 +313,16 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                       );
                     }),
                   ] else ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppTheme.borderSubtle),
-                      ),
-                      child: const Column(
-                        children: [
-                          Icon(Icons.receipt_long_outlined, size: 40, color: AppTheme.textMuted),
-                          SizedBox(height: 8),
-                          Text(
-                            'No Payment History Yet',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'Top up your wallet or book a parcel delivery to see live transactions here.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                          ),
-                        ],
-                      ),
+                    const EmptyStateCard(
+                      icon: Icons.receipt_long_outlined,
+                      title: 'No Payment History Yet',
+                      subtitle: 'Top up your wallet or book a parcel delivery to see live transactions here.',
                     ),
                   ],
                 ],
               ),
             ),
+          ),
     );
   }
 

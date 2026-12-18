@@ -56,7 +56,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
           const Text('Select an issue category and tell us what happened.', style: TextStyle(color: Colors.grey)),
           const SizedBox(height: 20),
           DropdownButtonFormField<String>(
-            value: _selectedCategory,
+            initialValue: _selectedCategory,
             decoration: const InputDecoration(labelText: 'Issue Category'),
             items: categories.map((cat) {
               return DropdownMenuItem(value: cat, child: Text(cat));

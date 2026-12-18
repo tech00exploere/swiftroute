@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:swiftroute/core/location/location_service.dart';
 import 'package:swiftroute/core/network/dio_client.dart';
 import 'package:swiftroute/core/theme/app_theme.dart';
+import 'package:swiftroute/core/theme/components.dart';
 import 'package:swiftroute/core/websocket/ws_manager.dart';
 import 'package:swiftroute/features/auth/auth_controller.dart';
 
@@ -343,28 +344,15 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
             'intensity': 0.0,
           };
 
-    return Center(
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 440),
-        decoration: BoxDecoration(
-          color: AppTheme.canvasBg,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: const [AppTheme.cardShadow],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: Scaffold(
-            backgroundColor: AppTheme.canvasBg,
-            appBar: AppBar(
-              title: const Text('Courier Dispatch Radar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.textDark)),
-              backgroundColor: Colors.white,
-              elevation: 0,
-            ),
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+    return ColoredBox(
+      color: AppTheme.canvasBg,
+      child: SingleChildScrollView(
+        child: ResponsivePageContainer(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Courier Dispatch Radar', style: AppTheme.headingLg),
+              const SizedBox(height: 12),
                   // 1. Courier Header Dashboard Card
                   Container(
                     padding: const EdgeInsets.all(20),
@@ -557,59 +545,33 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
 
                   // 3. Real Available Offers or Clean Scanning State
                   if (!_isOnline) ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppTheme.borderSubtle),
-                      ),
-                      child: const Column(
-                        children: [
-                          Icon(Icons.cloud_off_rounded, size: 40, color: AppTheme.textMuted),
-                          SizedBox(height: 10),
-                          Text('You are Currently Offline', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark)),
-                          SizedBox(height: 4),
-                          Text('Toggle the online switch above to start receiving live delivery offers.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
-                        ],
-                      ),
+                    EmptyStateCard(
+                      icon: Icons.cloud_off_rounded,
+                      title: 'You are Currently Offline',
+                      subtitle: 'Toggle Online above to start receiving live nearby delivery offers.',
+                      actionLabel: 'Go Online Now',
+                      actionIcon: Icons.power_settings_new_rounded,
+                      onAction: () => _toggleOnlineStatus(true),
                     ),
                   ] else if (_isLoading) ...[
-                    const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator(color: AppTheme.obsidianslate))),
+                    const SkeletonCard(height: 150),
+                    const SkeletonCard(height: 150),
                   ] else if (_availableOffers.isNotEmpty) ...[
                     ..._availableOffers.map((offer) => _buildOfferCard(offer)),
                   ] else ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppTheme.borderSubtle),
-                        boxShadow: const [AppTheme.cardShadow],
-                      ),
-                      child: const Column(
-                        children: [
-                          SizedBox(
-                            width: 28,
-                            height: 28,
-                            child: CircularProgressIndicator(strokeWidth: 2.5, color: AppTheme.obsidianslate),
-                          ),
-                          SizedBox(height: 12),
-                          Text('Scanning for nearby deliveries...', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark)),
-                          SizedBox(height: 4),
-                          Text('Stay online to receive real-time MongoDB dispatch offers.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
-                        ],
-                      ),
+                    EmptyStateCard(
+                      icon: Icons.radar_rounded,
+                      title: 'Scanning for Nearby Deliveries',
+                      subtitle: 'Stay online — live dispatch offers in your radius will appear here automatically.',
+                      actionLabel: 'Refresh Radar',
+                      actionIcon: Icons.refresh_rounded,
+                      onAction: _fetchAvailableOrders,
                     ),
                   ],
                 ],
               ),
             ),
           ),
-        ),
-      ),
     );
   }
 
@@ -673,7 +635,7 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
           const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
-            height: 44,
+            height: 48,
             child: ElevatedButton.icon(
               onPressed: (_activeJobs.length >= 5 || _claimingOrderId != null) ? null : () => _claimOrder(id),
               icon: _claimingOrderId == id
