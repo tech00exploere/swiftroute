@@ -17,6 +17,18 @@ import (
 	"google.golang.org/api/idtoken"
 )
 
+type MockGoogleTokenVerifier struct {
+	MockPayload *idtoken.Payload
+	MockErr     error
+}
+
+func (m *MockGoogleTokenVerifier) Validate(ctx context.Context, token string, audience string) (*idtoken.Payload, error) {
+	if m.MockErr != nil {
+		return nil, m.MockErr
+	}
+	return m.MockPayload, nil
+}
+
 func setupTestDB(t *testing.T) (*mongo.Database, func()) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -187,5 +199,82 @@ func TestGoogleAuthFlowAndSecurityGuards(t *testing.T) {
 	_ = json.Unmarshal(wPreserve.Body.Bytes(), &respPreserve)
 	if respPreserve["role"] != "CUSTOMER" {
 		t.Errorf("Expected preserved role CUSTOMER, got %v", respPreserve["role"])
+	}
+
+	// 7. SwitchRole RBAC: non-allowlisted CUSTOMER cannot escalate to COURIER (403)
+	custUserID, _ := respPreserve["user_id"].(string)
+	rSwitch := gin.New()
+	rSwitch.POST("/api/v1/auth/switch-role", func(c *gin.Context) {
+		c.Set("userID", custUserID)
+		c.Set("role", "CUSTOMER")
+		ahCustomer.SwitchRole(c)
+	})
+	wSwitchDenied := httptest.NewRecorder()
+	reqBodySwitch, _ := json.Marshal(map[string]string{"role": "COURIER"})
+	reqSwitchDenied, _ := http.NewRequest("POST", "/api/v1/auth/switch-role", bytes.NewReader(reqBodySwitch))
+	reqSwitchDenied.Header.Set("Content-Type", "application/json")
+	rSwitch.ServeHTTP(wSwitchDenied, reqSwitchDenied)
+	if wSwitchDenied.Code != http.StatusForbidden {
+		t.Errorf("Expected 403 when non-allowlisted CUSTOMER switches to COURIER, got %d", wSwitchDenied.Code)
+	}
+
+	// 8. Regression: Password-registered CUSTOMER rejected (403) when requesting COURIER on /auth/login or /auth/switch-role
+	rReg := gin.New()
+	rReg.POST("/api/v1/auth/register", ahCustomer.Register)
+	rReg.POST("/api/v1/auth/login", ahCustomer.Login)
+
+	regPayload, _ := json.Marshal(map[string]string{
+		"name":     "Pwd Customer",
+		"email":    "pwd.customer@example.com",
+		"password": "StrongPassword123!",
+		"role":     "CUSTOMER",
+	})
+	wReg := httptest.NewRecorder()
+	reqReg, _ := http.NewRequest("POST", "/api/v1/auth/register", bytes.NewReader(regPayload))
+	reqReg.Header.Set("Content-Type", "application/json")
+	rReg.ServeHTTP(wReg, reqReg)
+	if wReg.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 on password CUSTOMER register, got %d: %s", wReg.Code, wReg.Body.String())
+	}
+	var respReg map[string]interface{}
+	_ = json.Unmarshal(wReg.Body.Bytes(), &respReg)
+	pwdUserID, _ := respReg["user_id"].(string)
+
+	// Try logging in with role=COURIER -> must be 403
+	loginEscPayload, _ := json.Marshal(map[string]string{
+		"email":    "pwd.customer@example.com",
+		"password": "StrongPassword123!",
+		"role":     "COURIER",
+	})
+	wLoginEsc := httptest.NewRecorder()
+	reqLoginEsc, _ := http.NewRequest("POST", "/api/v1/auth/login", bytes.NewReader(loginEscPayload))
+	reqLoginEsc.Header.Set("Content-Type", "application/json")
+	rReg.ServeHTTP(wLoginEsc, reqLoginEsc)
+	if wLoginEsc.Code != http.StatusForbidden {
+		t.Errorf("Expected 403 when password CUSTOMER logs in as COURIER, got %d", wLoginEsc.Code)
+	}
+
+	// Try switching role to COURIER -> must be 403
+	rSwitchPwd := gin.New()
+	rSwitchPwd.POST("/api/v1/auth/switch-role", func(c *gin.Context) {
+		c.Set("userID", pwdUserID)
+		c.Set("role", "CUSTOMER")
+		ahCustomer.SwitchRole(c)
+	})
+	wSwitchPwd := httptest.NewRecorder()
+	reqSwitchPwd, _ := http.NewRequest("POST", "/api/v1/auth/switch-role", bytes.NewReader(reqBodySwitch))
+	reqSwitchPwd.Header.Set("Content-Type", "application/json")
+	rSwitchPwd.ServeHTTP(wSwitchPwd, reqSwitchPwd)
+	if wSwitchPwd.Code != http.StatusForbidden {
+		t.Errorf("Expected 403 when password CUSTOMER calls /auth/switch-role to COURIER, got %d", wSwitchPwd.Code)
+	}
+
+	// 9. Regression: LinkGoogleSubToUser rejects empty or whitespace google_sub
+	pwdOID := repository.ParseUserObjectID(pwdUserID)
+	if err := repo.LinkGoogleSubToUser(context.Background(), pwdOID, "", true); err == nil {
+		t.Errorf("Expected error when linking empty google_sub, got nil")
+	}
+	if err := repo.LinkGoogleSubToUser(context.Background(), pwdOID, "   \t  ", true); err == nil {
+		t.Errorf("Expected error when linking whitespace google_sub, got nil")
 	}
 }

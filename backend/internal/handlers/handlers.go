@@ -58,39 +58,47 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 
 	orderID := bson.NewObjectID()
 
-	// Verify and atomically consume authoritative quote linked to orderID
-	quote, err := h.pricingService.VerifyAndConsumeQuote(c.Request.Context(), req.QuoteID, customerOID, orderID)
+	// 1. Validate quote without consuming it yet so 402 insufficient balance allows auto-topup retry
+	previewQuote, err := h.pricingService.GetValidQuote(c.Request.Context(), req.QuoteID, customerOID)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid or expired quote: " + err.Error()})
 		return
 	}
 
-	// Check customer's wallet balance vs quote.TotalFarePaise
+	// 2. Check customer's wallet balance BEFORE consuming the quote
 	balancePaise, _ := h.repo.GetUserWalletBalance(c.Request.Context(), customerOID)
-	if balancePaise < quote.TotalFarePaise {
-		shortfallPaise := quote.TotalFarePaise - balancePaise
+	if balancePaise < previewQuote.TotalFarePaise {
+		shortfallPaise := previewQuote.TotalFarePaise - balancePaise
 		c.JSON(http.StatusPaymentRequired, gin.H{
 			"error":           "insufficient_balance",
-			"required_paise":  quote.TotalFarePaise,
+			"required_paise":  previewQuote.TotalFarePaise,
 			"current_paise":   balancePaise,
 			"shortfall_paise": shortfallPaise,
-			"required_inr":    float64(quote.TotalFarePaise) / 100.0,
+			"required_inr":    float64(previewQuote.TotalFarePaise) / 100.0,
 			"current_inr":     float64(balancePaise) / 100.0,
 			"shortfall_inr":   float64(shortfallPaise) / 100.0,
 		})
 		return
 	}
 
-	// Atomically deduct fare from user's wallet
+	// 3. Atomically deduct fare from user's wallet
 	debitKey := fmt.Sprintf("order_debit_%s", orderID.Hex())
-	newBalance, err := h.repo.DeductUserWallet(c.Request.Context(), customerOID, quote.TotalFarePaise, debitKey, orderID.Hex())
+	newBalance, err := h.repo.DeductUserWallet(c.Request.Context(), customerOID, previewQuote.TotalFarePaise, debitKey, orderID.Hex())
 	if err != nil {
 		c.JSON(http.StatusPaymentRequired, gin.H{
 			"error":           "insufficient_balance",
-			"required_paise":  quote.TotalFarePaise,
+			"required_paise":  previewQuote.TotalFarePaise,
 			"current_paise":   balancePaise,
-			"shortfall_paise": quote.TotalFarePaise - balancePaise,
+			"shortfall_paise": previewQuote.TotalFarePaise - balancePaise,
 		})
+		return
+	}
+
+	// 4. Atomically consume quote; refund wallet if quote was concurrently consumed/expired
+	quote, err := h.pricingService.VerifyAndConsumeQuote(c.Request.Context(), req.QuoteID, customerOID, orderID)
+	if err != nil {
+		_, _ = h.repo.TopUpUserWallet(c.Request.Context(), customerOID, previewQuote.TotalFarePaise, "refund_quote_"+orderID.Hex())
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid or expired quote: " + err.Error()})
 		return
 	}
 
@@ -166,9 +174,13 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 	if h.hub != nil {
 		expiresAt := time.Now().Add(15 * time.Second).Format(time.RFC3339)
 		courierPayoutINR := float64(order.FarePaise) / 100.0 * 0.85
+		// Strip plaintext OTPs before broadcasting offer to couriers
+		redactedOrder := *order
+		redactedOrder.PickupOTP = ""
+		redactedOrder.DropoffOTP = ""
 		offerMsg, _ := json.Marshal(gin.H{
 			"type":                    "new_order_offer",
-			"order":                   order,
+			"order":                   &redactedOrder,
 			"order_id":                order.ID.Hex(),
 			"pickup_address":          order.PickupAddress,
 			"dropoff_address":         order.DropoffAddress,
@@ -206,9 +218,17 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 						h.hub.BroadcastToRole("courier", offerMsg)
 					}
 
-					// 30s expiration check
+					// 30s expiration check + automatic customer wallet refund
 					time.Sleep(15 * time.Second)
 					if expired, err := h.repo.ExpireOrderIfSearching(dbCtx, oOID); err == nil && expired {
+						if refundedBal, err := h.repo.TopUpUserWallet(dbCtx, ord.CustomerID, ord.FarePaise, "refund_expired_"+orderIDHex); err == nil {
+							refundMsg, _ := json.Marshal(gin.H{
+								"type":                 "wallet_updated",
+								"user_id":              ord.CustomerID.Hex(),
+								"wallet_balance_paise": refundedBal,
+							})
+							h.hub.BroadcastToUser(ord.CustomerID.Hex(), refundMsg)
+						}
 						expiredMsg, _ := json.Marshal(gin.H{
 							"type":     "offer_expired",
 							"order_id": orderIDHex,
@@ -240,15 +260,6 @@ func (h *Handler) ClaimOrder(c *gin.Context) {
 
 	courierIDStr := middleware.GetUserID(c)
 	courierOID := repository.ParseUserObjectID(courierIDStr)
-
-	// Concurrency Guard: Check if courier already has an active delivery in progress
-	activeJob, _ := h.repo.GetActiveJobForCourier(c.Request.Context(), courierOID, courierIDStr)
-	if activeJob != nil && activeJob.ID != orderOID {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "You already have an active delivery in progress. Complete your active job before claiming a new order.",
-		})
-		return
-	}
 
 	order, err := h.repo.ClaimOrder(c.Request.Context(), orderOID, courierOID)
 	if err != nil {
@@ -288,9 +299,14 @@ func (h *Handler) ClaimOrder(c *gin.Context) {
 		h.hub.BroadcastToRole("courier", withdrawnMsg)
 	}
 
+	// Redact plaintext OTPs from HTTP response returned to the courier
+	courierOrder := *order
+	courierOrder.PickupOTP = ""
+	courierOrder.DropoffOTP = ""
+
 	c.JSON(http.StatusOK, gin.H{
 		"status": "claimed",
-		"order":  order,
+		"order":  &courierOrder,
 	})
 }
 

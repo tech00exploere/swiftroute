@@ -64,11 +64,15 @@ func ConnectMongoDB(cfg *Config) (*mongo.Database, error) {
 }
 
 func initIndexes(ctx context.Context, db *mongo.Database) error {
-	// 1. Users 2dsphere index on current_location & unique sparse google_sub index
+	// 1. Users 2dsphere index on current_location & unique sparse google_sub + email indexes
 	_, err := db.Collection("users").Indexes().CreateMany(ctx, []mongo.IndexModel{
 		{Keys: bson.D{{Key: "current_location", Value: "2dsphere"}}},
 		{
 			Keys:    bson.D{{Key: "google_sub", Value: 1}},
+			Options: options.Index().SetUnique(true).SetSparse(true),
+		},
+		{
+			Keys:    bson.D{{Key: "email", Value: 1}},
 			Options: options.Index().SetUnique(true).SetSparse(true),
 		},
 	})
@@ -120,6 +124,15 @@ func initIndexes(ctx context.Context, db *mongo.Database) error {
 			{Key: "is_online", Value: 1},
 			{Key: "is_available", Value: 1},
 		},
+	})
+	if err != nil {
+		return err
+	}
+
+	// 7. Quotes TTL index (auto-expire after expires_at)
+	_, err = db.Collection("quotes").Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys:    bson.D{{Key: "expires_at", Value: 1}},
+		Options: options.Index().SetExpireAfterSeconds(0),
 	})
 	if err != nil {
 		return err

@@ -19,7 +19,7 @@ func TestConcurrentOrderClaim(t *testing.T) {
 
 	mongoURI := os.Getenv("MONGODB_URI")
 	if mongoURI == "" {
-		mongoURI = "mongodb+srv://personal1997rjs_db_user:HuvSC1OXPVOcazOL@cluster0.6nuvcvx.mongodb.net/swiftroute_test?retryWrites=true&w=majority"
+		mongoURI = "mongodb://localhost:27017/swiftroute_test?directConnection=true"
 	}
 
 	client, err := mongo.Connect(options.Client().ApplyURI(mongoURI))

@@ -17,16 +17,3 @@ type RealGoogleTokenVerifier struct{}
 func (v *RealGoogleTokenVerifier) Validate(ctx context.Context, token string, audience string) (*idtoken.Payload, error) {
 	return idtoken.Validate(ctx, token, audience)
 }
-
-// MockGoogleTokenVerifier provides deterministic responses for unit testing.
-type MockGoogleTokenVerifier struct {
-	MockPayload *idtoken.Payload
-	MockErr     error
-}
-
-func (m *MockGoogleTokenVerifier) Validate(ctx context.Context, token string, audience string) (*idtoken.Payload, error) {
-	if m.MockErr != nil {
-		return nil, m.MockErr
-	}
-	return m.MockPayload, nil
-}

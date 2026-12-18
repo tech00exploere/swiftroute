@@ -6,12 +6,11 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/swiftroute/backend/internal/middleware"
 	"github.com/swiftroute/backend/internal/models"
 	"github.com/swiftroute/backend/internal/repository"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -51,32 +50,15 @@ func (h *SupportHandler) Chat(c *gin.Context) {
 		return
 	}
 
-	userIDStr := req.UserID
-	if userIDStr == "" {
-		userIDStr = c.GetString("userID")
-	}
-	if userIDStr == "" {
-		userIDStr = "customer_demo_1"
-	}
-
-	userRole := req.Role
-	if userRole == "" {
-		userRole = c.GetString("role")
-	}
-	if userRole == "" {
-		userRole = "CUSTOMER"
+	// Zero-trust: derive identity and role strictly from verified JWT claims, never from client request body
+	userIDStr := middleware.GetUserID(c)
+	userRole := middleware.GetUserRole(c)
+	if userIDStr == "" || userRole == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthenticated support request"})
+		return
 	}
 
-	userOID, err := bson.ObjectIDFromHex(userIDStr)
-	if err != nil {
-		var latestUser models.User
-		if errUser := h.db.Collection("users").FindOne(c.Request.Context(), bson.M{}, options.FindOne().SetSort(bson.M{"updated_at": -1})).Decode(&latestUser); errUser == nil {
-			userOID = latestUser.ID
-			userIDStr = latestUser.ID.Hex()
-		} else {
-			userOID = bson.NewObjectID()
-		}
-	}
+	userOID := repository.ParseUserObjectID(userIDStr)
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 12*time.Second)
 	defer cancel()
@@ -85,15 +67,24 @@ func (h *SupportHandler) Chat(c *gin.Context) {
 	walletPaise, _ := h.repo.GetUserWalletBalance(ctx, userOID)
 	balanceINR := float64(walletPaise) / 100.0
 
-	// 2. Fetch live 3 recent orders for this user from MongoDB Atlas
+	// 2. Fetch live 3 recent orders scoped strictly to this authenticated user
 	var recentOrders []models.Order
 	opts := options.Find().SetSort(bson.M{"created_at": -1}).SetLimit(3)
-	cursor, err := h.db.Collection("orders").Find(ctx, bson.M{"$or": []bson.M{{"customer_id": userOID}, {"courier_id": userOID}}}, opts)
-	if err != nil || cursor == nil {
-		cursor, _ = h.db.Collection("orders").Find(ctx, bson.M{}, opts)
+	orderFilter := bson.M{"customer_id": userOID}
+	if strings.EqualFold(userRole, "COURIER") {
+		orderFilter = bson.M{"courier_id": userOID}
 	}
-	if cursor != nil {
+	cursor, err := h.db.Collection("orders").Find(ctx, orderFilter, opts)
+	if err == nil && cursor != nil {
+		defer cursor.Close(ctx)
 		_ = cursor.All(ctx, &recentOrders)
+	}
+	// Redact OTPs in memory for non-CUSTOMER roles so neither Gemini nor fallback can leak them
+	if !strings.EqualFold(userRole, "CUSTOMER") {
+		for i := range recentOrders {
+			recentOrders[i].PickupOTP = ""
+			recentOrders[i].DropoffOTP = ""
+		}
 	}
 
 	// 3. Check for GEMINI_API_KEY strictly from environment
@@ -220,40 +211,9 @@ Live Wallet Balance: ₹%.2f (Paise Lock Enabled)
 func (h *SupportHandler) generateRuleBasedResponse(msg string, role string, balanceINR float64, orders []models.Order) string {
 	lowerMsg := strings.ToLower(msg)
 
-	// Price / Cost Delivery Quote Queries (e.g. "cost of deliver 15kg parsal from patna to delhi")
-	if strings.Contains(lowerMsg, "cost") || strings.Contains(lowerMsg, "price") || strings.Contains(lowerMsg, "fare") || strings.Contains(lowerMsg, "rate") || strings.Contains(lowerMsg, "how much") || strings.Contains(lowerMsg, "patna") || strings.Contains(lowerMsg, "delhi") {
-		// Extract weight if specified
-		weightKg := 15.0
-		reKg := regexp.MustCompile(`(\d+)\s*kg`)
-		matches := reKg.FindStringSubmatch(lowerMsg)
-		if len(matches) > 1 {
-			if parsed, err := strconv.ParseFloat(matches[1], 64); err == nil {
-				weightKg = parsed
-			}
-		}
-
-		// Estimate distance (e.g. Patna to Delhi ~1,000 km, or default 12 km hyperlocal)
-		distKm := 12.0
-		if (strings.Contains(lowerMsg, "patna") && strings.Contains(lowerMsg, "delhi")) || strings.Contains(lowerMsg, "intercity") {
-			distKm = 1000.0
-		}
-
-		// SwiftRoute Pricing Formula: (distance_in_km * 10) / 1.5
-		calculatedFare := (distKm * 10.0) / 1.5
-		vehicle := "2-Wheeler"
-		if weightKg > 20.0 {
-			vehicle = "Trucks & Tempo (Heavy Dispatch)"
-		}
-
-		return fmt.Sprintf("Estimated Delivery Rate:\n\n• Route: %s (~%.0f km)\n• Package Weight: %.0f kg (%s)\n• Authoritative Fare: ₹%.2f\n\nFormula Applied: (%.0f km × ₹10) ÷ 1.5. You can book this delivery directly on the home screen!",
-			func() string {
-				if distKm > 100 {
-					return "Patna to Delhi Intercity"
-				}
-				return "Hyperlocal City Route"
-			}(),
-			distKm, weightKg, vehicle, calculatedFare, distKm,
-		)
+	// Price / Cost Delivery Quote Queries — direct user to live server-authoritative quote engine
+	if strings.Contains(lowerMsg, "cost") || strings.Contains(lowerMsg, "price") || strings.Contains(lowerMsg, "fare") || strings.Contains(lowerMsg, "rate") || strings.Contains(lowerMsg, "how much") {
+		return "Authoritative fares are calculated live from actual OSRM road distance and your selected vehicle class (2-Wheeler, Trucks & Tempo, Packers & Movers, or Express Priority) with a ₹10.00 minimum fare.\n\nEnter your pickup and drop-off addresses on the Home screen to generate a server-verified quote."
 	}
 
 	if strings.Contains(lowerMsg, "where is") || strings.Contains(lowerMsg, "track") || strings.Contains(lowerMsg, "parcel") || strings.Contains(lowerMsg, "order") {

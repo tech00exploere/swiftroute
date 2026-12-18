@@ -122,15 +122,12 @@ func (h *PaymentHandler) VerifyPayment(c *gin.Context) {
 	userIDStr := middleware.GetUserID(c)
 	userOID := repository.ParseUserObjectID(userIDStr)
 
-	// Atomically consume the persisted payment order so it cannot be replayed or amount-tampered
-	_, authoritativePaise, err := h.repo.ConsumePaymentOrder(c.Request.Context(), req.OrderID, userOID)
-	if err != nil {
-		c.JSON(http.StatusConflict, gin.H{"error": "payment order not found or already verified"})
-		return
-	}
-
-	// Enforce cryptographic HMAC-SHA256 verification whenever a signature is supplied
-	if req.Signature != "" {
+	// Enforce cryptographic HMAC-SHA256 verification BEFORE consuming the order in live mode (or whenever a signature is supplied)
+	if h.isLive || req.Signature != "" {
+		if req.Signature == "" {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "missing HMAC payment signature"})
+			return
+		}
 		payload := req.OrderID + "|" + req.PaymentID
 		mac := hmac.New(sha256.New, []byte(h.keySecret))
 		mac.Write([]byte(payload))
@@ -140,6 +137,17 @@ func (h *PaymentHandler) VerifyPayment(c *gin.Context) {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid HMAC payment signature"})
 			return
 		}
+	}
+
+	// Atomically consume the persisted payment order so it cannot be replayed or amount-tampered
+	mode, authoritativePaise, err := h.repo.ConsumePaymentOrder(c.Request.Context(), req.OrderID, userOID)
+	if err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "payment order not found or already verified"})
+		return
+	}
+	if mode == "live" && req.Signature == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "missing HMAC payment signature"})
+		return
 	}
 
 	// Atomically credit user MongoDB wallet using authoritative amount & paymentID as idempotency key

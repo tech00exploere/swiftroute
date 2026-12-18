@@ -47,10 +47,18 @@ func (r *Repository) FindUserByGoogleSub(ctx context.Context, googleSub string) 
 	return &user, nil
 }
 
-func (r *Repository) LinkGoogleSubToUser(ctx context.Context, userOID bson.ObjectID, googleSub string) error {
+func (r *Repository) LinkGoogleSubToUser(ctx context.Context, userOID bson.ObjectID, googleSub string, hasPassword bool) error {
+	sub := strings.TrimSpace(googleSub)
+	if sub == "" {
+		return errors.New("empty google_sub")
+	}
+	provider := "google"
+	if hasPassword {
+		provider = "both"
+	}
 	_, err := r.db.Collection("users").UpdateOne(ctx,
 		bson.M{"_id": userOID},
-		bson.M{"$set": bson.M{"google_sub": strings.TrimSpace(googleSub), "auth_provider": "google", "updated_at": time.Now()}},
+		bson.M{"$set": bson.M{"google_sub": sub, "auth_provider": provider, "updated_at": time.Now()}},
 	)
 	return err
 }
@@ -119,19 +127,50 @@ func (r *Repository) FindNearbyOnlineCouriers(ctx context.Context, longitude, la
 	return couriers, nil
 }
 
-// ClaimOrder atomically claims an order using FindOneAndUpdate with status filter and version increment (Optimistic Concurrency Control).
-// A courier can hold up to 5 concurrent active deliveries for multi-parcel batching.
-func (r *Repository) ClaimOrder(ctx context.Context, orderID bson.ObjectID, courierID bson.ObjectID) (*models.Order, error) {
-	collection := r.db.Collection("orders")
+// ReleaseCourierSlot atomically decrements active_order_count (clamped at 0) when a courier finishes or releases a job.
+func (r *Repository) ReleaseCourierSlot(ctx context.Context, courierID bson.ObjectID) error {
+	_, err := r.db.Collection("users").UpdateOne(
+		ctx,
+		bson.M{"_id": courierID, "active_order_count": bson.M{"$gt": 0}},
+		bson.M{"$inc": bson.M{"active_order_count": -1}},
+	)
+	return err
+}
 
-	activeCount, err := collection.CountDocuments(ctx, bson.M{
-		"courier_id": courierID,
-		"status":     bson.M{"$in": []string{"ASSIGNED", "PICKED_UP", "IN_TRANSIT"}},
-	})
-	if err == nil && activeCount >= 5 {
+// ClaimOrder atomically reserves one of the courier's 5 active delivery slots on the users doc
+// and claims the SEARCHING order via FindOneAndUpdate, rolling back the slot if the claim fails.
+func (r *Repository) ClaimOrder(ctx context.Context, orderID bson.ObjectID, courierID bson.ObjectID) (*models.Order, error) {
+	usersCol := r.db.Collection("users")
+	ordersCol := r.db.Collection("orders")
+
+	// 1. Ensure courier user doc exists so the atomic slot reservation has a target document
+	_, _ = usersCol.UpdateOne(
+		ctx,
+		bson.M{"_id": courierID},
+		bson.M{"$setOnInsert": bson.M{"active_order_count": 0, "updated_at": time.Now()}},
+		options.UpdateOne().SetUpsert(true),
+	)
+
+	// 2. Atomically reserve 1 slot (fails if active_order_count >= 5)
+	slotRes, err := usersCol.UpdateOne(
+		ctx,
+		bson.M{
+			"_id": courierID,
+			"$or": []bson.M{
+				{"active_order_count": bson.M{"$lt": 5}},
+				{"active_order_count": bson.M{"$exists": false}},
+			},
+		},
+		bson.M{"$inc": bson.M{"active_order_count": 1}},
+	)
+	if err != nil {
+		return nil, err
+	}
+	if slotRes.ModifiedCount == 0 {
 		return nil, errors.New("maximum concurrent parcel limit (5) reached")
 	}
 
+	// 3. Atomically claim the SEARCHING order
 	filter := bson.M{
 		"_id":    orderID,
 		"status": "SEARCHING",
@@ -156,8 +195,10 @@ func (r *Repository) ClaimOrder(ctx context.Context, orderID bson.ObjectID, cour
 
 	opts := options.FindOneAndUpdate().SetReturnDocument(options.After)
 	var updatedOrder models.Order
-	err = collection.FindOneAndUpdate(ctx, filter, update, opts).Decode(&updatedOrder)
+	err = ordersCol.FindOneAndUpdate(ctx, filter, update, opts).Decode(&updatedOrder)
 	if err != nil {
+		// Roll back reserved courier slot on claim failure
+		_ = r.ReleaseCourierSlot(ctx, courierID)
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, errors.New("order no longer available or already claimed")
 		}
@@ -310,15 +351,20 @@ func (r *Repository) ProcessDeliveryEvent(ctx context.Context, deliveryID bson.O
 
 	// 3. Validate state transitions
 	newStatus := eventType
-	if newStatus != "PICKED_UP" && newStatus != "IN_TRANSIT" && newStatus != "DELIVERED" {
+	if newStatus != "PICKED_UP" && newStatus != "IN_TRANSIT" && newStatus != "DELIVERED" && newStatus != "CANCELLED" {
 		return errors.New("invalid event type / delivery milestone")
 	}
 
 	now := time.Now()
+	isTerminal := newStatus == "DELIVERED" || newStatus == "CANCELLED"
 
 	// 4. Update order status and push timeline event atomically
-	_, err = ordersCol.UpdateOne(ctx,
-		bson.M{"_id": deliveryID, "courier_id": courierID},
+	updateFilter := bson.M{"_id": deliveryID, "courier_id": courierID}
+	if isTerminal {
+		updateFilter["status"] = bson.M{"$in": []string{"ASSIGNED", "PICKED_UP", "IN_TRANSIT"}}
+	}
+	res, err := ordersCol.UpdateOne(ctx,
+		updateFilter,
 		bson.M{
 			"$set": bson.M{"status": newStatus},
 			"$inc": bson.M{"version": 1},
@@ -333,6 +379,11 @@ func (r *Repository) ProcessDeliveryEvent(ctx context.Context, deliveryID bson.O
 	)
 	if err != nil {
 		return err
+	}
+
+	// Release courier's active slot strictly on an active -> terminal transition
+	if isTerminal && res.ModifiedCount == 1 {
+		_ = r.ReleaseCourierSlot(ctx, courierID)
 	}
 
 	// 5. Insert delivery event for deduplication tracking
@@ -450,6 +501,16 @@ func (r *Repository) TopUpUserWallet(ctx context.Context, userOID bson.ObjectID,
 		if err != nil {
 			return nil, err
 		}
+
+		_, _ = r.db.Collection("ledger_transactions").InsertOne(ctx, models.LedgerTransaction{
+			ID:             bson.NewObjectID(),
+			FromAccount:    "razorpay_gateway",
+			ToAccount:      userOID.Hex(),
+			AmountPaise:    amountPaise,
+			Type:           "TOPUP",
+			IdempotencyKey: idempotencyKey,
+			CreatedAt:      time.Now(),
+		})
 
 		idempotencyCol.InsertOne(ctx, models.IdempotencyKeyRecord{
 			ID:               idempotencyKey,

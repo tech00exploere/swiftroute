@@ -166,6 +166,24 @@ func (s *PricingService) GenerateQuote(ctx context.Context, customerID bson.Obje
 	return quote, nil
 }
 
+// GetValidQuote reads an unconsumed, non-expired quote belonging to customerID without consuming it.
+func (s *PricingService) GetValidQuote(ctx context.Context, quoteID string, customerID bson.ObjectID) (*models.Quote, error) {
+	var quote models.Quote
+	err := s.db.Collection("quotes").FindOne(ctx, bson.M{
+		"_id":         quoteID,
+		"consumed":    false,
+		"customer_id": customerID,
+		"expires_at":  bson.M{"$gt": time.Now()},
+	}).Decode(&quote)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, errors.New("quote not found, already consumed, expired, or belongs to another customer")
+		}
+		return nil, err
+	}
+	return &quote, nil
+}
+
 // VerifyAndConsumeQuote atomically consumes a quote using FindOneAndUpdate to prevent concurrent double-booking
 func (s *PricingService) VerifyAndConsumeQuote(ctx context.Context, quoteID string, customerID bson.ObjectID, orderID bson.ObjectID) (*models.Quote, error) {
 	collection := s.db.Collection("quotes")

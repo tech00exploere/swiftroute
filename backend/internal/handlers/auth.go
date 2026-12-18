@@ -88,6 +88,10 @@ func (ah *AuthHandler) Register(c *gin.Context) {
 	}
 
 	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if role == "COURIER" && len(ah.courierAllowlist) > 0 && !ah.courierAllowlist[email] {
+		c.JSON(http.StatusForbidden, gin.H{"error": "this email is not authorized to register as COURIER"})
+		return
+	}
 	if existing, err := ah.repo.FindUserByEmail(c.Request.Context(), email); err == nil && existing != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": "an account with this email already exists"})
 		return
@@ -176,9 +180,23 @@ func (ah *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	if role == "ADMIN" && !hasCapability(user.RoleCapabilities, "ADMIN") {
-		c.JSON(http.StatusForbidden, gin.H{"error": "account does not have ADMIN privileges"})
-		return
+	// Enforce server-side role authorization on Login
+	switch role {
+	case "ADMIN":
+		if !hasCapability(user.RoleCapabilities, "ADMIN") {
+			c.JSON(http.StatusForbidden, gin.H{"error": "account does not have ADMIN privileges"})
+			return
+		}
+	case "COURIER":
+		if !hasCapability(user.RoleCapabilities, "COURIER") && !ah.courierAllowlist[email] {
+			c.JSON(http.StatusForbidden, gin.H{"error": "account is not authorized for COURIER role"})
+			return
+		}
+	case "CUSTOMER":
+		if !hasCapability(user.RoleCapabilities, "CUSTOMER") {
+			c.JSON(http.StatusForbidden, gin.H{"error": "account is not authorized for CUSTOMER role"})
+			return
+		}
 	}
 
 	tokenString, err := signAccessToken(user.ID.Hex(), role)
@@ -251,28 +269,37 @@ func (ah *AuthHandler) GoogleLogin(c *gin.Context) {
 	var user *models.User
 	var assignedRole string
 
+	resolveGoogleRole := func(u *models.User) string {
+		if ah.courierAllowlist[email] || hasCapability(u.RoleCapabilities, "COURIER") {
+			return "COURIER"
+		}
+		if len(u.RoleCapabilities) > 0 {
+			return strings.ToUpper(u.RoleCapabilities[0])
+		}
+		return "CUSTOMER"
+	}
+
 	// Lookup 1: Find by google_sub first
 	existingUser, errSub := ah.repo.FindUserByGoogleSub(c.Request.Context(), googleSub)
 	if errSub == nil && existingUser != nil {
 		user = existingUser
-		if len(user.RoleCapabilities) > 0 {
-			assignedRole = strings.ToUpper(user.RoleCapabilities[0])
-		} else {
-			assignedRole = "CUSTOMER"
-		}
+		assignedRole = resolveGoogleRole(user)
 	} else {
 		// Lookup 2: Check by email if linking is safe
 		existingEmailUser, errEmail := ah.repo.FindUserByEmail(c.Request.Context(), email)
 		if errEmail == nil && existingEmailUser != nil {
-			_ = ah.repo.LinkGoogleSubToUser(c.Request.Context(), existingEmailUser.ID, googleSub)
+			if err := ah.repo.LinkGoogleSubToUser(c.Request.Context(), existingEmailUser.ID, googleSub, existingEmailUser.PasswordHash != ""); err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to link Google account"})
+				return
+			}
 			user = existingEmailUser
 			user.GoogleSub = googleSub
-			user.AuthProvider = "google"
-			if len(user.RoleCapabilities) > 0 {
-				assignedRole = strings.ToUpper(user.RoleCapabilities[0])
+			if existingEmailUser.PasswordHash != "" {
+				user.AuthProvider = "both"
 			} else {
-				assignedRole = "CUSTOMER"
+				user.AuthProvider = "google"
 			}
+			assignedRole = resolveGoogleRole(user)
 		} else {
 			// Lookup 3: Brand new user - assign role strictly server-side via allowlist
 			if ah.courierAllowlist[email] {
@@ -343,6 +370,28 @@ func (ah *AuthHandler) SwitchRole(c *gin.Context) {
 	userID := middleware.GetUserID(c)
 	if userID == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthenticated"})
+		return
+	}
+
+	userOID, err := bson.ObjectIDFromHex(userID)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid user identity"})
+		return
+	}
+
+	user, err := ah.repo.FindUserByID(c.Request.Context(), userOID)
+	if err != nil || user == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "user account not found"})
+		return
+	}
+
+	// Enforce server-side authorization for target role
+	if role == "COURIER" && !hasCapability(user.RoleCapabilities, "COURIER") && !ah.courierAllowlist[strings.ToLower(user.Email)] {
+		c.JSON(http.StatusForbidden, gin.H{"error": "account is not authorized for Courier Partner mode"})
+		return
+	}
+	if role == "CUSTOMER" && !hasCapability(user.RoleCapabilities, "CUSTOMER") {
+		c.JSON(http.StatusForbidden, gin.H{"error": "account is not authorized for Customer mode"})
 		return
 	}
 
