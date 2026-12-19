@@ -47,11 +47,14 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
     final currentRole = ref.watch(roleProvider);
     final categories = currentRole == AppRole.customer ? _customerCategories : _courierCategories;
     final activeCategory = categories.contains(_selectedCategory) ? _selectedCategory : categories.first;
+    final p = context.palette;
+    final isDark = AppTheme.isDark(context);
 
     return Scaffold(
-      backgroundColor: AppTheme.canvasBg,
+      backgroundColor: p.canvas,
       body: SingleChildScrollView(
         child: ResponsivePageContainer(
+          padding: const EdgeInsets.fromLTRB(AppTheme.spaceMd, AppTheme.spaceMd, AppTheme.spaceMd, 48),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -60,11 +63,11 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                   IconButton(
                     onPressed: () => Navigator.of(context).maybePop(),
                     tooltip: 'Back',
-                    icon: const Icon(Icons.arrow_back_rounded, color: AppTheme.obsidianslate),
+                    icon: Icon(Icons.arrow_back_rounded, color: p.textPrimary),
                   ),
                   const SizedBox(width: 4),
-                  const Expanded(
-                    child: Text('Help & Support Center', style: AppTheme.headingLg),
+                  Expanded(
+                    child: Text('Help & Support Center', style: AppTheme.headingLg.copyWith(color: p.textPrimary)),
                   ),
                 ],
               ),
@@ -72,21 +75,23 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: AppTheme.cardWhite,
+                  color: p.surface,
                   borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-                  border: Border.all(color: AppTheme.borderSubtle),
-                  boxShadow: const [AppTheme.cardShadow],
+                  border: Border.all(color: p.border),
+                  boxShadow: isDark ? const [] : const [AppTheme.cardShadow],
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('How can we help you today?', style: AppTheme.headingMd),
+                    Text('How can we help you today?', style: AppTheme.headingMd.copyWith(color: p.textPrimary)),
                     const SizedBox(height: 4),
-                    const Text('Select an issue category and describe what happened.', style: AppTheme.caption),
+                    Text('Select an issue category and describe what happened.', style: AppTheme.caption.copyWith(color: p.textSecondary)),
                     const SizedBox(height: 18),
                     DropdownButtonFormField<String>(
                       initialValue: activeCategory,
                       isExpanded: true,
+                      dropdownColor: p.surface,
+                      style: TextStyle(color: p.textPrimary, fontSize: 14),
                       decoration: const InputDecoration(labelText: 'Issue Category'),
                       items: categories.map((cat) {
                         return DropdownMenuItem(value: cat, child: Text(cat));
@@ -97,6 +102,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                     TextField(
                       controller: _descController,
                       maxLines: 4,
+                      style: TextStyle(color: p.textPrimary),
                       decoration: const InputDecoration(
                         labelText: 'Describe your issue in detail',
                         alignLabelWithHint: true,
@@ -150,7 +156,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                 ),
               ),
               const SizedBox(height: 24),
-              const Text('Previous Support Requests', style: AppTheme.headingMd),
+              Text('Previous Support Requests', style: AppTheme.headingMd.copyWith(color: p.textPrimary)),
               const SizedBox(height: 12),
               if (_tickets.isEmpty)
                 const EmptyStateCard(
@@ -162,9 +168,9 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                 ..._tickets.map((t) => Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       child: ListTile(
-                        leading: const Icon(Icons.support_agent_rounded, color: AppTheme.obsidianslate),
-                        title: Text(t['category']!, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                        subtitle: Text('Under Review · Ticket #${t['id']}', style: AppTheme.caption),
+                        leading: Icon(Icons.support_agent_rounded, color: p.brandPrimary),
+                        title: Text(t['category']!, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: p.textPrimary)),
+                        subtitle: Text('Under Review · Ticket #${t['id']}', style: AppTheme.caption.copyWith(color: p.textSecondary)),
                         trailing: const DeliveryStatusBadge(status: 'OPEN'),
                       ),
                     )),

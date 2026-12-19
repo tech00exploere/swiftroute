@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:swiftroute/core/theme/app_theme.dart';
+import 'package:swiftroute/core/theme/components.dart';
+import 'package:swiftroute/core/theme/theme_provider.dart';
 import 'package:swiftroute/features/auth/auth_controller.dart';
 import 'package:swiftroute/features/auth/google_sign_in_button.dart';
 import 'package:swiftroute/features/auth/role_controller.dart';
@@ -55,7 +58,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     } else {
       final err = ref.read(authProvider).error ?? 'Invalid email or password.';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(err), backgroundColor: Colors.red),
+        SnackBar(content: Text(err), backgroundColor: AppTheme.errorRed),
       );
     }
   }
@@ -83,7 +86,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Account created successfully! Welcome to SwiftRoute, ${_nameController.text}.'),
-          backgroundColor: const Color(0xFF059669),
+          backgroundColor: AppTheme.successGreen,
         ),
       );
       final returnedRole = ref.read(authProvider).role;
@@ -95,343 +98,584 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     } else {
       final err = ref.read(authProvider).error ?? 'Unable to create account.';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(err), backgroundColor: Colors.red),
+        SnackBar(content: Text(err), backgroundColor: AppTheme.errorRed),
+      );
+    }
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    final role = ref.read(roleProvider);
+    final ok = await ref.read(authProvider.notifier).loginWithGoogle(role);
+    if (!mounted) return;
+    if (ok) {
+      final updatedRole = ref.read(authProvider).role;
+      if (updatedRole == AppRole.courier) {
+        context.go('/courier');
+      } else {
+        context.go('/customer');
+      }
+    } else {
+      final err = ref.read(authProvider).error ?? 'Google Sign-In failed.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), backgroundColor: AppTheme.errorRed),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    const brandBlue = Color(0xFF1D4ED8);
-    const bgSoft = Color(0xFFF1F5F9);
     final authState = ref.watch(authProvider);
+    final isDark = ref.watch(themeModeProvider) == ThemeMode.dark;
+    final p = context.palette;
+    final width = MediaQuery.sizeOf(context).width;
+    final isWideDesktop = width >= AppTheme.splitAuthBreakpoint;
 
-    return Scaffold(
-      backgroundColor: bgSoft,
-      body: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 440),
-          decoration: BoxDecoration(
-            color: bgSoft,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.08),
-                blurRadius: 24,
-                offset: const Offset(0, 8),
+    if (isWideDesktop) {
+      return Scaffold(
+        backgroundColor: p.canvas,
+        body: Row(
+          children: [
+            // Left Midnight Showcase Panel
+            Expanded(
+              flex: 10,
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [p.heroStart, p.heroEnd],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                child: Stack(
+                  children: [
+                    Positioned(
+                      top: -110,
+                      left: -70,
+                      child: Container(
+                        width: 320,
+                        height: 320,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [AppTheme.accentOrange.withValues(alpha: 0.22), Colors.transparent],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      bottom: -120,
+                      right: -60,
+                      child: Container(
+                        width: 360,
+                        height: 360,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [AppTheme.electricBlue.withValues(alpha: 0.24), Colors.transparent],
+                          ),
+                        ),
+                      ),
+                    ),
+                    SafeArea(
+                      child: Center(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 32),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 480),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                InkWell(
+                                  onTap: () => context.go('/welcome'),
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: const Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 4),
+                                    child: SwiftRouteWordmark(logoSize: 32, fontSize: 21),
+                                  ),
+                                ),
+                                const SizedBox(height: 28),
+                                const Text(
+                                  'Real-Time Delivery,\nEngineered for Speed',
+                                  style: TextStyle(
+                                    fontFamily: 'Plus Jakarta Sans',
+                                    color: Colors.white,
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.15,
+                                    letterSpacing: -0.7,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                const Text(
+                                  'Send parcels instantly across your city or earn as a verified courier partner with atomic batch dispatch.',
+                                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13.5, height: 1.5),
+                                ),
+                                const SizedBox(height: 24),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    height: 190,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        Image.asset(
+                                          'assets/images/homepagesw.png',
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) => Container(color: AppTheme.slateSurface),
+                                        ),
+                                        DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              begin: Alignment.topCenter,
+                                              end: Alignment.bottomCenter,
+                                              colors: [
+                                                Colors.transparent,
+                                                AppTheme.obsidianslate.withValues(alpha: 0.88),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        const Positioned(
+                                          left: 16,
+                                          right: 16,
+                                          bottom: 12,
+                                          child: Row(
+                                            children: [
+                                              Icon(Icons.shield_outlined, color: AppTheme.skyAccent, size: 16),
+                                              SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  'GPS-tracked fleet · Instant & Scheduled Deliveries',
+                                                  style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
+            ),
+
+            // Right Form Panel
+            Expanded(
+              flex: 11,
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          TextButton.icon(
+                            onPressed: () => context.go('/welcome'),
+                            icon: Icon(Icons.arrow_back_rounded, size: 18, color: p.textSecondary),
+                            label: Text('Welcome', style: TextStyle(color: p.textSecondary, fontWeight: FontWeight.w600)),
+                          ),
+                          IconButton(
+                            tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+                            onPressed: () {
+                              ref.read(themeModeProvider.notifier).state =
+                                  isDark ? ThemeMode.light : ThemeMode.dark;
+                            },
+                            icon: Icon(
+                              isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 16),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 440),
+                            child: Container(
+                              padding: const EdgeInsets.all(28),
+                              decoration: BoxDecoration(
+                                color: p.surface,
+                                borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+                                border: Border.all(color: p.border),
+                                boxShadow: isDark ? const [] : const [AppTheme.elevatedShadow],
+                              ),
+                              child: _buildAuthFormContent(context, p, authState),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Mobile / Compact Layout
+    return Scaffold(
+      backgroundColor: p.canvas,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SizedBox(height: 12),
-                  // 1. General Hero Welcome Banner with Illustration
+                  // Full-Width Broad Hero Header (flush with form card below)
                   Container(
-                    padding: const EdgeInsets.all(20),
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(22),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
+                      gradient: LinearGradient(
+                        colors: [p.heroStart, p.heroEnd],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF0F172A).withValues(alpha: 0.18),
-                          blurRadius: 18,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                      boxShadow: isDark ? const [] : const [AppTheme.elevatedShadow],
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Flexible(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: Image.asset(
-                                  'assets/images/logo.png',
-                                  height: 30,
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (context, error, stackTrace) {
-                                    return const Text('SwiftRoute', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.5), overflow: TextOverflow.ellipsis);
-                                  },
+                        SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              InkWell(
+                                onTap: () => context.go('/welcome'),
+                                child: const SwiftRouteWordmark(logoSize: 28, fontSize: 18),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    LivePulseDot(color: AppTheme.skyAccent, size: 6),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'Live Dispatch',
+                                      style: TextStyle(color: AppTheme.skyAccent, fontSize: 11, fontWeight: FontWeight.w700),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Text('Live Dispatch ⚡', style: TextStyle(color: Color(0xFF38BDF8), fontSize: 11, fontWeight: FontWeight.bold)),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 16),
-                        const Text('Hyperlocal Delivery & Fleet Dispatch', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 4),
-                        const Text('Send parcels instantly across 25+ zones or earn as a verified courier partner.', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12)),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // 2. Main Auth Mode Segmented Selector (Log In vs Create Account)
-                  Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: GestureDetector(
-                            key: const Key('tab_login_btn'),
-                            onTap: () => setState(() => _activeTab = 0),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              decoration: BoxDecoration(
-                                color: _activeTab == 0 ? brandBlue : Colors.transparent,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                'Sign In',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                  color: _activeTab == 0 ? Colors.white : const Color(0xFF64748B),
-                                ),
-                              ),
-                            ),
+                        const Text(
+                          'Hyperlocal Delivery & Fleet Dispatch',
+                          style: TextStyle(
+                            fontFamily: 'Plus Jakarta Sans',
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
                           ),
                         ),
-                        Expanded(
-                          child: GestureDetector(
-                            key: const Key('tab_signup_btn'),
-                            onTap: () => setState(() => _activeTab = 1),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              decoration: BoxDecoration(
-                                color: _activeTab == 1 ? brandBlue : Colors.transparent,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                'Create Account',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                  color: _activeTab == 1 ? Colors.white : const Color(0xFF64748B),
-                                ),
-                              ),
-                            ),
-                          ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Send parcels instantly across 25+ zones or earn as a verified courier partner.',
+                          style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 18),
 
-                  // 3. Role Selector Pills (Customer vs Courier Partner)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(_activeTab == 0 ? 'Sign In As:' : 'Register Account As:', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A))),
-                      Row(
-                        children: [
-                          ChoiceChip(
-                            label: const Text('Customer', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                            selected: _selectedRole == AppRole.customer,
-                            selectedColor: brandBlue.withValues(alpha: 0.15),
-                            onSelected: (val) => setState(() => _selectedRole = AppRole.customer),
-                          ),
-                          const SizedBox(width: 6),
-                          ChoiceChip(
-                            label: const Text('Courier', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                            selected: _selectedRole == AppRole.courier,
-                            selectedColor: const Color(0xFF059669).withValues(alpha: 0.15),
-                            onSelected: (val) => setState(() => _selectedRole = AppRole.courier),
-                          ),
-                        ],
-                      ),
-                    ],
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: p.border),
+                      boxShadow: isDark ? const [] : const [AppTheme.cardShadow],
+                    ),
+                    child: _buildAuthFormContent(context, p, authState),
                   ),
-                  const SizedBox(height: 14),
-
-                  // 4. TAB 0: LOG IN FORM
-                  if (_activeTab == 0) ...[
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Column(
-                        children: [
-                          TextField(
-                            controller: _loginEmailController,
-                            decoration: const InputDecoration(
-                              labelText: 'Email Address',
-                              prefixIcon: Icon(Icons.email_outlined, color: brandBlue),
-                              border: InputBorder.none,
-                            ),
-                          ),
-                          const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                          TextField(
-                            controller: _loginPasswordController,
-                            obscureText: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Password',
-                              prefixIcon: Icon(Icons.lock_outline, color: brandBlue),
-                              border: InputBorder.none,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Submit Sign In Button
-                    SizedBox(
-                      width: double.infinity,
-                      height: 52,
-                      child: ElevatedButton.icon(
-                        key: const Key('sign_in_button'),
-                        onPressed: authState.isLoading ? null : _handleLogin,
-                        icon: authState.isLoading
-                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                            : const Icon(Icons.login_rounded),
-                        label: Text(
-                          authState.isLoading ? 'Authenticating...' : 'Sign In to SwiftRoute',
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: brandBlue,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    buildGoogleSignInButton(
-                      isLoading: authState.isLoading,
-                      onPressed: () async {
-                        final role = ref.read(roleProvider);
-                        final ok = await ref.read(authProvider.notifier).loginWithGoogle(role);
-                        if (!context.mounted) return;
-                        if (ok) {
-                          final updatedRole = ref.read(authProvider).role;
-                          if (updatedRole == AppRole.courier) {
-                            context.go('/courier');
-                          } else {
-                            context.go('/customer');
-                          }
-                        } else {
-                          final err = ref.read(authProvider).error ?? 'Google Sign-In failed.';
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(err), backgroundColor: Colors.red),
-                          );
-                        }
-                      },
-                    ),
-                  ] else ...[
-                    // 5. TAB 1: CREATE ACCOUNT FORM
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Column(
-                        children: [
-                          TextField(
-                            controller: _nameController,
-                            decoration: const InputDecoration(
-                              labelText: 'Full Name',
-                              prefixIcon: Icon(Icons.person_outline, color: brandBlue),
-                              border: InputBorder.none,
-                            ),
-                          ),
-                          const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                          TextField(
-                            controller: _signupEmailController,
-                            decoration: const InputDecoration(
-                              labelText: 'Email Address',
-                              prefixIcon: Icon(Icons.email_outlined, color: brandBlue),
-                              border: InputBorder.none,
-                            ),
-                          ),
-                          const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                          TextField(
-                            controller: _phoneController,
-                            keyboardType: TextInputType.phone,
-                            decoration: const InputDecoration(
-                              labelText: 'Phone Number (+91)',
-                              prefixIcon: Icon(Icons.phone_outlined, color: brandBlue),
-                              border: InputBorder.none,
-                            ),
-                          ),
-                          const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                          TextField(
-                            controller: _signupPasswordController,
-                            obscureText: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Create Password',
-                              prefixIcon: Icon(Icons.lock_outline, color: brandBlue),
-                              border: InputBorder.none,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Submit Sign Up Button
-                    SizedBox(
-                      width: double.infinity,
-                      height: 52,
-                      child: ElevatedButton.icon(
-                        key: const Key('create_account_button'),
-                        onPressed: authState.isLoading ? null : _handleSignUp,
-                        icon: authState.isLoading
-                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                            : const Icon(Icons.person_add_alt_1_rounded),
-                        label: Text(
-                          authState.isLoading ? 'Creating Account...' : 'Create SwiftRoute Account',
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF059669),
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        ),
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildAuthFormContent(BuildContext context, SwiftRoutePalette p, AuthState authState) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Segmented Mode Selector (Sign In vs Create Account)
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: p.subtleSurface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: p.border),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  key: const Key('tab_login_btn'),
+                  onTap: () => setState(() => _activeTab = 0),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: _activeTab == 0 ? p.brandPrimary : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      'Sign In',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: _activeTab == 0 ? Colors.white : p.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: GestureDetector(
+                  key: const Key('tab_signup_btn'),
+                  onTap: () => setState(() => _activeTab = 1),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: _activeTab == 1 ? p.brandPrimary : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      'Create Account',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: _activeTab == 1 ? Colors.white : p.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+
+        // Role Selector Pills
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              Text(
+                _activeTab == 0 ? 'Sign In As:' : 'Register Account As:',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: p.textPrimary),
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    label: Text(
+                      'Customer',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: _selectedRole == AppRole.customer ? p.brandPrimary : p.textSecondary,
+                      ),
+                    ),
+                    selected: _selectedRole == AppRole.customer,
+                    selectedColor: p.brandPrimary.withValues(alpha: 0.14),
+                    side: BorderSide(color: _selectedRole == AppRole.customer ? p.brandPrimary : p.border),
+                    showCheckmark: false,
+                    onSelected: (_) => setState(() => _selectedRole = AppRole.customer),
+                  ),
+                  ChoiceChip(
+                    label: Text(
+                      'Courier',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: _selectedRole == AppRole.courier ? p.telemetryBlue : p.textSecondary,
+                      ),
+                    ),
+                    selected: _selectedRole == AppRole.courier,
+                    selectedColor: p.telemetryBlue.withValues(alpha: 0.14),
+                    side: BorderSide(color: _selectedRole == AppRole.courier ? p.telemetryBlue : p.border),
+                    showCheckmark: false,
+                    onSelected: (_) => setState(() => _selectedRole = AppRole.courier),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          child: _activeTab == 0
+              ? Column(
+                  key: const ValueKey('login_tab'),
+                  children: [
+                    TextField(
+                      controller: _loginEmailController,
+                      style: TextStyle(color: p.textPrimary),
+                      decoration: InputDecoration(
+                        labelText: 'Email Address',
+                        prefixIcon: Icon(Icons.email_outlined, color: p.brandPrimary),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _loginPasswordController,
+                      obscureText: true,
+                      style: TextStyle(color: p.textPrimary),
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        prefixIcon: Icon(Icons.lock_outline, color: p.brandPrimary),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+
+                    Container(
+                      width: double.infinity,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                        boxShadow: authState.isLoading ? const [] : const [AppTheme.brandGlowShadow],
+                      ),
+                      child: ElevatedButton.icon(
+                        key: const Key('sign_in_button'),
+                        onPressed: authState.isLoading ? null : _handleLogin,
+                        icon: authState.isLoading
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                            : const Icon(Icons.login_rounded, size: 19),
+                        label: Text(
+                          authState.isLoading ? 'Authenticating...' : 'Sign In to SwiftRoute',
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: p.brandPrimary,
+                          foregroundColor: p.onBrandPrimary,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusMd)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    buildGoogleSignInButton(
+                      isLoading: authState.isLoading,
+                      onPressed: _handleGoogleSignIn,
+                    ),
+                  ],
+                )
+              : Column(
+                  key: const ValueKey('signup_tab'),
+                  children: [
+                    TextField(
+                      controller: _nameController,
+                      style: TextStyle(color: p.textPrimary),
+                      decoration: InputDecoration(
+                        labelText: 'Full Name',
+                        prefixIcon: Icon(Icons.person_outline, color: p.brandPrimary),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _signupEmailController,
+                      style: TextStyle(color: p.textPrimary),
+                      decoration: InputDecoration(
+                        labelText: 'Email Address',
+                        prefixIcon: Icon(Icons.email_outlined, color: p.brandPrimary),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _phoneController,
+                      keyboardType: TextInputType.phone,
+                      style: TextStyle(color: p.textPrimary),
+                      decoration: InputDecoration(
+                        labelText: 'Phone Number (+91)',
+                        prefixIcon: Icon(Icons.phone_outlined, color: p.brandPrimary),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _signupPasswordController,
+                      obscureText: true,
+                      style: TextStyle(color: p.textPrimary),
+                      decoration: InputDecoration(
+                        labelText: 'Create Password',
+                        prefixIcon: Icon(Icons.lock_outline, color: p.brandPrimary),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+
+                    Container(
+                      width: double.infinity,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                        boxShadow: authState.isLoading ? const [] : const [AppTheme.brandGlowShadow],
+                      ),
+                      child: ElevatedButton.icon(
+                        key: const Key('create_account_button'),
+                        onPressed: authState.isLoading ? null : _handleSignUp,
+                        icon: authState.isLoading
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                            : const Icon(Icons.person_add_alt_1_rounded, size: 19),
+                        label: Text(
+                          authState.isLoading ? 'Creating Account...' : 'Create SwiftRoute Account',
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: p.brandPrimary,
+                          foregroundColor: p.onBrandPrimary,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusMd)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ],
     );
   }
 }

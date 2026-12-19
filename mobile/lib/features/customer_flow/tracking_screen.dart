@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import '../../core/location/route_service.dart';
 import '../../core/network/dio_client.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/components.dart';
 import '../../core/websocket/ws_manager.dart';
 import '../../features/auth/auth_controller.dart';
 import '../../widgets/live_delivery_map.dart';
@@ -246,7 +248,7 @@ class TrackingScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     const brandBlue = Color(0xFF1D4ED8);
-    const bgSoft = Color(0xFFF1F5F9);
+    final isDark = AppTheme.isDark(context);
     final trackingState = ref.watch(trackingStateProvider(orderId));
 
     final stageTitles = [
@@ -257,14 +259,14 @@ class TrackingScreen extends ConsumerWidget {
     ];
 
     return Scaffold(
-      backgroundColor: bgSoft,
+      backgroundColor: AppTheme.canvasColor(context),
       appBar: AppBar(
         title: Text(
           'Live Tracking #${orderId.length > 8 ? orderId.substring(0, 8) : orderId}',
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
         ),
-        backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF0F172A),
+        backgroundColor: AppTheme.cardColor(context),
+        foregroundColor: AppTheme.titleColor(context),
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
@@ -284,266 +286,268 @@ class TrackingScreen extends ConsumerWidget {
       ),
       body: Center(
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 440),
-          decoration: BoxDecoration(
-            color: bgSoft,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.08),
-                blurRadius: 24,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. Live ETA & Status Stepper Header Card
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+          constraints: const BoxConstraints(maxWidth: AppTheme.maxContentWidth),
+          color: AppTheme.canvasColor(context),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 1. Live ETA & Status Stepper Header Card (paired Hero transition from Deliveries card)
+                Hero(
+                  tag: 'order-card-$orderId',
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF0F172A).withValues(alpha: 0.18),
+                            blurRadius: 18,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
                       ),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF0F172A).withValues(alpha: 0.18),
-                          blurRadius: 18,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text('ESTIMATED ARRIVAL', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.8)),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    trackingState.etaText,
-                                    style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: trackingState.stage == 3 ? const Color(0xFF059669) : brandBlue,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                stageTitles[trackingState.stage],
-                                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-
-                        // 4-Stage Progress Stepper Bar
-                        Row(
-                          children: List.generate(4, (index) {
-                            final isCompleted = index <= trackingState.stage;
-                            return Expanded(
-                              child: Container(
-                                height: 4,
-                                margin: const EdgeInsets.symmetric(horizontal: 2),
-                                decoration: BoxDecoration(
-                                  color: isCompleted ? const Color(0xFF38BDF8) : Colors.white24,
-                                  borderRadius: BorderRadius.circular(2),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('ESTIMATED ARRIVAL', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.8)),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      trackingState.etaText,
+                                      style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
                                 ),
                               ),
-                            );
-                          }),
-                        ),
-                        const SizedBox(height: 14),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: trackingState.stage == 3 ? const Color(0xFF059669) : brandBlue,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  stageTitles[trackingState.stage],
+                                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
 
-                        // Live WebSocket Connection Status Badge
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          // 4-Stage Progress Stepper Bar
+                          Row(
+                            children: List.generate(4, (index) {
+                              final isCompleted = index <= trackingState.stage;
+                              return Expanded(
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 240),
+                                  height: 4,
+                                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                                  decoration: BoxDecoration(
+                                    color: isCompleted ? AppTheme.skyAccent : Colors.white24,
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
+                                ),
+                              );
+                            }),
+                          ),
+                          const SizedBox(height: 14),
+
+                          // Live WebSocket Connection Status Badge
+                          Row(
+                            children: [
+                              LivePulseDot(
+                                color: trackingState.isWsConnected ? AppTheme.emeraldLight : AppTheme.accentOrangeLight,
+                                size: 7,
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  trackingState.isWsConnected ? 'Live Telemetry Stream Connected' : 'Connecting Telemetry Stream...',
+                                  style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5, fontWeight: FontWeight.w500),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // 2. Turn-by-Turn OSRM Interactive Route Map (Geoapify Tiles)
+                Container(
+                  height: 270,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppTheme.borderColor(context)),
+                    boxShadow: isDark
+                        ? const []
+                        : [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.04),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: LiveDeliveryMap(
+                      courierLocation: trackingState.courierPos,
+                      courierHeading: trackingState.courierHeading,
+                      destinationLocation: trackingState.stage == 1
+                          ? trackingState.pickupPos
+                          : trackingState.dropoffPos,
+                      routePoints: trackingState.roadRoutePoints,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // 3. Dynamic Courier Partner Profile Card
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardColor(context),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppTheme.borderColor(context)),
+                  ),
+                  child: Row(
+                    children: [
+                      const CircleAvatar(
+                        radius: 26,
+                        backgroundColor: brandBlue,
+                        child: Icon(Icons.person, color: Colors.white, size: 28),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              trackingState.isWsConnected ? '🟢 Live WebSocket Stream Connected' : '🟡 Connecting Telemetry Stream...',
-                              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
-                              overflow: TextOverflow.ellipsis,
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    trackingState.courierName,
+                                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.titleColor(context)),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                if (trackingState.stage > 0)
+                                  const Icon(Icons.verified, color: Color(0xFF10B981), size: 16),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(trackingState.courierVehicle, style: TextStyle(color: AppTheme.mutedColor(context), fontSize: 12), overflow: TextOverflow.ellipsis),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                const Icon(Icons.star_rounded, color: AppTheme.highContrastAmber, size: 16),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    trackingState.courierRating,
+                                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: AppTheme.mutedColor(context)),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // 2. Turn-by-Turn OSRM Interactive Route Map (Geoapify Tiles)
-                  Container(
-                    height: 250,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.04),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: LiveDeliveryMap(
-                        courierLocation: trackingState.courierPos,
-                        courierHeading: trackingState.courierHeading,
-                        destinationLocation: trackingState.stage == 1
-                            ? trackingState.pickupPos
-                            : trackingState.dropoffPos,
-                        routePoints: trackingState.roadRoutePoints,
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // 3. Dynamic Courier Partner Profile Card
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Row(
-                      children: [
-                        const CircleAvatar(
-                          radius: 26,
-                          backgroundColor: brandBlue,
-                          child: Icon(Icons.person, color: Colors.white, size: 28),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      trackingState.courierName,
-                                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  if (trackingState.stage > 0)
-                                    const Icon(Icons.verified, color: Color(0xFF10B981), size: 16),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(trackingState.courierVehicle, style: const TextStyle(color: Color(0xFF64748B), fontSize: 12), overflow: TextOverflow.ellipsis),
-                              const SizedBox(height: 4),
-                              Row(
-                                children: [
-                                  const Icon(Icons.star_rounded, color: Color(0xFFF59E0B), size: 16),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      trackingState.courierRating,
-                                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: Colors.grey.shade700),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Calling courier partner (${trackingState.courierPhone})...'), backgroundColor: const Color(0xFF10B981)),
-                            );
-                          },
-                          icon: const Icon(Icons.phone_in_talk, color: Color(0xFF10B981)),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // 4. Delivery Verification OTP Card
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFFBFDBFE)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                trackingState.stage >= 2 ? 'Drop-Off Verification OTP' : 'Pickup Verification OTP',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF1E3A8A)),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 2),
-                              const Text('Share with courier upon receipt', style: TextStyle(color: Color(0xFF3B82F6), fontSize: 11), overflow: TextOverflow.ellipsis),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: brandBlue,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            trackingState.stage >= 2 ? trackingState.dropoffOtp : trackingState.pickupOtp,
-                            style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold, letterSpacing: 4),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Back to Customer Home Button
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: OutlinedButton.icon(
-                      onPressed: () => context.go('/customer'),
-                      icon: const Icon(Icons.home_outlined),
-                      label: const Text('Back to Customer Home', style: TextStyle(fontWeight: FontWeight.bold)),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFF0F172A),
-                        side: const BorderSide(color: Color(0xFFCBD5E1)),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      IconButton(
+                        onPressed: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Calling courier partner (${trackingState.courierPhone})...'), backgroundColor: const Color(0xFF10B981)),
+                          );
+                        },
+                        icon: const Icon(Icons.phone_in_talk, color: Color(0xFF10B981)),
                       ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // 4. Delivery Verification OTP Card
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF172554) : const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: isDark ? const Color(0xFF1D4ED8) : const Color(0xFFBFDBFE)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              trackingState.stage >= 2 ? 'Drop-Off Verification OTP' : 'Pickup Verification OTP',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: isDark ? Colors.white : const Color(0xFF1E3A8A)),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 2),
+                            Text('Share with courier upon receipt', style: TextStyle(color: isDark ? const Color(0xFF93C5FD) : const Color(0xFF3B82F6), fontSize: 11), overflow: TextOverflow.ellipsis),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: context.palette.telemetryBlue,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          trackingState.stage >= 2 ? trackingState.dropoffOtp : trackingState.pickupOtp,
+                          style: AppTheme.otpCodeStyle(fontSize: 20, color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // Back to Customer Home Button
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: OutlinedButton.icon(
+                    onPressed: () => context.go('/customer'),
+                    icon: const Icon(Icons.home_outlined),
+                    label: const Text('Back to Customer Home', style: TextStyle(fontWeight: FontWeight.bold)),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.titleColor(context),
+                      side: BorderSide(color: AppTheme.borderColor(context)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

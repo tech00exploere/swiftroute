@@ -22,12 +22,17 @@ Future<RazorpayCheckoutResponse?> openRazorpayCheckout({
     return completer.future;
   }
 
+  final isTestKey = keyId.startsWith('rzp_test_');
+
   final prefill = JSObject();
   if (userEmail.isNotEmpty) prefill.setProperty('email'.toJS, userEmail.toJS);
   if (userPhone.isNotEmpty) prefill.setProperty('contact'.toJS, userPhone.toJS);
+  if (isTestKey && userEmail.isNotEmpty && userPhone.isNotEmpty) {
+    prefill.setProperty('method'.toJS, 'netbanking'.toJS);
+  }
 
   final theme = JSObject();
-  theme.setProperty('color'.toJS, '#0F172A'.toJS);
+  theme.setProperty('color'.toJS, '#F15A29'.toJS);
 
   final modal = JSObject();
   modal.setProperty(
@@ -49,6 +54,26 @@ Future<RazorpayCheckoutResponse?> openRazorpayCheckout({
   options.setProperty('prefill'.toJS, prefill);
   options.setProperty('theme'.toJS, theme);
   options.setProperty('modal'.toJS, modal);
+
+  // Desktop UPI QR cannot be scanned by live UPI apps when using Razorpay Test Mode keys (`rzp_test_*`).
+  // Hide UPI QR in test mode so Netbanking / Card / Wallet appear directly, allowing 1-click
+  // completion via Razorpay's official Test Mode "Success" simulator with genuine HMAC verification.
+  if (isTestKey) {
+    final hideUpi = JSObject();
+    hideUpi.setProperty('method'.toJS, 'upi'.toJS);
+
+    final preferences = JSObject();
+    preferences.setProperty('show_default_blocks'.toJS, true.toJS);
+
+    final display = JSObject();
+    display.setProperty('hide'.toJS, <JSObject>[hideUpi].toJS);
+    display.setProperty('preferences'.toJS, preferences);
+
+    final config = JSObject();
+    config.setProperty('display'.toJS, display);
+    options.setProperty('config'.toJS, config);
+  }
+
   options.setProperty(
     'handler'.toJS,
     ((JSObject response) {

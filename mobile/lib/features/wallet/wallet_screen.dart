@@ -21,6 +21,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
   int _walletBalancePaise = 0;
   List<Map<String, dynamic>> _liveTransactions = [];
   bool _isLoading = false;
+  bool _isFetchingHistory = true;
 
   @override
   void initState() {
@@ -87,10 +88,15 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
           setState(() {
             _walletBalancePaise = balPaise;
             _liveTransactions = txns;
+            _isFetchingHistory = false;
           });
         }
+      } else if (mounted) {
+        setState(() => _isFetchingHistory = false);
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _isFetchingHistory = false);
+    }
   }
 
   Future<void> _executeTopUp([double amountInr = 500.0]) async {
@@ -146,11 +152,13 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
   @override
   Widget build(BuildContext context) {
     final currentRole = ref.watch(roleProvider);
+    final isDark = AppTheme.isDark(context);
 
     return ColoredBox(
-      color: AppTheme.canvasBg,
+      color: AppTheme.canvasColor(context),
       child: SingleChildScrollView(
         child: ResponsivePageContainer(
+          padding: const EdgeInsets.fromLTRB(AppTheme.spaceMd, AppTheme.spaceMd, AppTheme.spaceMd, 96),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -159,24 +167,24 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
               children: [
                 Text(
                   currentRole == AppRole.customer ? 'Wallet & Payments' : 'Courier Earnings & Ledger',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppTheme.textDark),
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.titleColor(context)),
                 ),
               ],
             ),
             const SizedBox(height: 12),
 
-            // 1. Premium Obsidian Balance Card with Gold Accent Border
+            // 1. Refined Midnight Balance Card with Signal Orange Accent Hairline
                   Container(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.all(22),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
+                      gradient: LinearGradient(
+                        colors: [context.palette.heroStart, context.palette.heroEnd],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppTheme.warmAmber.withValues(alpha: 0.6), width: 1.5),
-                      boxShadow: const [AppTheme.cardShadow],
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: context.palette.brandPrimary.withValues(alpha: 0.45), width: 1.2),
+                      boxShadow: isDark ? const [] : const [AppTheme.elevatedShadow],
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -224,7 +232,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
 
                   // 2. Preset Quick Top-Up Chips
                   if (currentRole == AppRole.customer) ...[
-                    const Text('Quick Top-Up Presets', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textMuted)),
+                    Text('Quick Top-Up Presets', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.mutedColor(context))),
                     const SizedBox(height: 8),
                     Row(
                       children: [100.0, 250.0, 500.0, 1000.0].map((amt) {
@@ -234,13 +242,13 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                             child: OutlinedButton(
                               onPressed: _isLoading ? null : () => _executeTopUp(amt),
                               style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                side: const BorderSide(color: AppTheme.borderSubtle),
+                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                side: BorderSide(color: AppTheme.borderColor(context)),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                               ),
                               child: Text(
                                 '+₹${amt.toInt()}',
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textDark),
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.titleColor(context)),
                               ),
                             ),
                           ),
@@ -257,15 +265,15 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                         child: ElevatedButton.icon(
                           onPressed: _isLoading ? null : () => _executeTopUp(500.0),
                           icon: _isLoading
-                              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                              ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: isDark ? AppTheme.obsidianslate : Colors.white))
                               : Icon(currentRole == AppRole.customer ? Icons.add_card_rounded : Icons.account_balance_rounded, size: 18),
                           label: Text(
                             currentRole == AppRole.customer ? 'Top Up Wallet' : 'Withdraw Payout',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                           ),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.obsidianslate,
-                            foregroundColor: Colors.white,
+                            backgroundColor: context.palette.brandPrimary,
+                            foregroundColor: context.palette.onBrandPrimary,
                             elevation: 0,
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -280,8 +288,8 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                           );
                         },
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: AppTheme.textDark,
-                          side: const BorderSide(color: AppTheme.borderSubtle),
+                          foregroundColor: AppTheme.titleColor(context),
+                          side: BorderSide(color: AppTheme.borderColor(context)),
                           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
@@ -294,14 +302,19 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                   // 4. Itemized Transaction History & Double-Entry Ledger
                   Text(
                     currentRole == AppRole.customer ? 'Recent Payment History' : 'Courier Earnings & Commission Ledger',
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.textDark),
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.titleColor(context)),
                   ),
                   const SizedBox(height: 12),
 
-                  // Dynamic Transaction List or Clean Empty State
-                  if (_liveTransactions.isNotEmpty) ...[
+                  // Shimmer Skeleton, Dynamic Transaction List, or Clean Empty State
+                  if (_isFetchingHistory) ...[
+                    const SkeletonCard(height: 82),
+                    const SkeletonCard(height: 82),
+                    const SkeletonCard(height: 82),
+                  ] else if (_liveTransactions.isNotEmpty) ...[
                     ..._liveTransactions.map((item) {
                       return _buildTransactionCard(
+                        context,
                         title: item['title'] as String,
                         subtitle: item['subtitle'] as String,
                         dateTime: item['dateTime'] as String,
@@ -326,7 +339,8 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
     );
   }
 
-  Widget _buildTransactionCard({
+  Widget _buildTransactionCard(
+    BuildContext context, {
     required String title,
     required String subtitle,
     required String dateTime,
@@ -336,14 +350,15 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
     required Color iconBg,
     required Color iconColor,
   }) {
+    final isDark = AppTheme.isDark(context);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.cardColor(context),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.borderSubtle),
-        boxShadow: const [AppTheme.cardShadow],
+        border: Border.all(color: AppTheme.borderColor(context)),
+        boxShadow: isDark ? const [] : const [AppTheme.cardShadow],
       ),
       child: Row(
         children: [
@@ -358,11 +373,11 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textDark), overflow: TextOverflow.ellipsis),
+                Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.titleColor(context)), overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 2),
-                Text(subtitle, style: const TextStyle(fontSize: 11, color: AppTheme.textMuted), overflow: TextOverflow.ellipsis),
+                Text(subtitle, style: TextStyle(fontSize: 11, color: AppTheme.mutedColor(context)), overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 2),
-                Text(dateTime, style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8))),
+                Text(dateTime, style: TextStyle(fontSize: 10, color: AppTheme.mutedColor(context).withValues(alpha: 0.8))),
               ],
             ),
           ),
@@ -371,7 +386,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
             amount,
             style: AppTheme.currencyStyle(
               fontSize: 15,
-              color: isPositive ? const Color(0xFF059669) : AppTheme.textDark,
+              color: isPositive ? AppTheme.emeraldLight : AppTheme.titleColor(context),
             ),
           ),
         ],

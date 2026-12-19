@@ -52,6 +52,12 @@ flowchart LR
 - **End-to-End Courier OTP Redaction**: Plaintext `pickup_otp` and `dropoff_otp` are stripped for `COURIER` clients across `ClaimOrder`, `GetOrderByID`, `GetOrders`, `new_order_offer` broadcasts, `Hub.BroadcastToRoom`, and `SupportHandler.Chat` (which derives identity strictly from JWT claims).
 - **Offline-First Persistence**: Drift SQLite (`schemaVersion: 2`) persists `CachedOrders` and `SyncOutbox` with UUIDv4 `event_id` deduplication, and clears all local tables on logout or account/role switch so session data never leaks.
 
+## Flutter Architecture & Adaptive UX
+- **Feature-First Structure (`mobile/lib/`)**: Separated cleanly into `core/` (theme tokens, `themeModeProvider`, conditional path URL strategy, Dio client, WebSocket manager, Drift SQLite, location/OSRM services), `features/` (`auth`, `customer_flow`, `courier_flow`, `wallet`, `support`), `router/`, `services/`, and `widgets/`.
+- **Adaptive Breakpoints**: Renders a bottom `NavigationBar` on phones (`< 600px`), switches automatically to a Material 3 `NavigationRail` on tablets/desktops (`>= 600px`, extended at `>= 1024px`), constrains feeds/forms to `maxWidth: 720`, and reflows the Home fleet selector between a `2×2` grid and a 4-column desktop row with zero overflow errors.
+- **Routing, Motion & Theming**: Uses `usePathUrlStrategy()` for clean web routes (`/customer`, `/wallet`, `/tracking/:orderId`), `go_router` `StatefulShellRoute.indexedStack` to preserve tab scroll/form state, Material 3 Light/Dark `ColorScheme.fromSeed` theming, sweeping shimmer skeleton loaders, `Hero` transitions between Deliveries and Live Tracking, and animated CTA state transitions.
+- **Portfolio Media**: Capture side-by-side mobile (`390px`) and desktop (`1280px`) GIFs directly from the running app when showcasing this repository.
+
 ## Local Setup
 
 ### 1. Start MongoDB & Go Backend

@@ -319,11 +319,15 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    final isDark = AppTheme.isDark(context);
+
     return ColoredBox(
-      color: AppTheme.canvasBg,
+      color: p.canvas,
       child: _isLoading
           ? const SingleChildScrollView(
               child: ResponsivePageContainer(
+                padding: EdgeInsets.fromLTRB(AppTheme.spaceMd, AppTheme.spaceMd, AppTheme.spaceMd, 96),
                 child: Column(
                   children: [
                     SkeletonCard(height: 150),
@@ -336,7 +340,7 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
           : (_activeJobOrder == null
               ? SingleChildScrollView(
                   child: ResponsivePageContainer(
-                    padding: const EdgeInsets.fromLTRB(16, 36, 16, 24),
+                    padding: const EdgeInsets.fromLTRB(16, 36, 16, 96),
                     child: EmptyStateCard(
                       icon: Icons.check_circle_outline_rounded,
                       title: 'No Active Delivery',
@@ -350,6 +354,7 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                 )
               : SingleChildScrollView(
                   child: ResponsivePageContainer(
+                    padding: const EdgeInsets.fromLTRB(AppTheme.spaceMd, AppTheme.spaceMd, AppTheme.spaceMd, 96),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -360,23 +365,23 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                               _activeJobs.length > 1
                                   ? 'Active Batch (${_selectedJobIndex + 1}/${_activeJobs.length})'
                                   : 'Active Delivery Job',
-                              style: AppTheme.headingLg,
+                              style: AppTheme.headingLg.copyWith(color: p.textPrimary),
                             ),
                             IconButton(
                               onPressed: _fetchActiveJob,
                               tooltip: 'Refresh active jobs',
-                              icon: const Icon(Icons.refresh_rounded, color: AppTheme.obsidianslate),
+                              icon: Icon(Icons.refresh_rounded, color: p.textPrimary),
                             ),
                           ],
                         ),
                         const SizedBox(height: 10),
                         if (_activeJobs.length > 1) ...[
-                          const Text(
+                          Text(
                             'SWITCH PARCEL IN BATCH (UP TO 5)',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: AppTheme.textMuted,
+                              color: p.textSecondary,
                               letterSpacing: 0.6,
                             ),
                           ),
@@ -398,34 +403,31 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                                 return InkWell(
                                   onTap: () => _selectJob(idx),
                                   borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                                  child: Container(
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 180),
                                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                                     decoration: BoxDecoration(
-                                      color: isSelected ? AppTheme.obsidianslate : AppTheme.cardWhite,
+                                      color: isSelected ? p.heroStart : p.surface,
                                       borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                                       border: Border.all(
-                                        color: isSelected ? AppTheme.warmAmber : AppTheme.borderSubtle,
-                                        width: isSelected ? 1.5 : 1,
+                                        color: isSelected ? p.brandPrimary : p.border,
+                                        width: isSelected ? 1.8 : 1,
                                       ),
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Container(
-                                          width: 8,
-                                          height: 8,
-                                          decoration: BoxDecoration(
-                                            color: isInTransit ? AppTheme.emeraldLight : AppTheme.warmAmber,
-                                            shape: BoxShape.circle,
-                                          ),
+                                        LivePulseDot(
+                                          color: isInTransit ? AppTheme.emeraldLight : p.brandPrimary,
+                                          size: 7,
                                         ),
                                         const SizedBox(width: 8),
                                         Text(
                                           'Parcel ${idx + 1} (#$shortId) • $pkg',
                                           style: TextStyle(
-                                            color: isSelected ? Colors.white : AppTheme.textDark,
+                                            color: isSelected ? Colors.white : p.textPrimary,
                                             fontSize: 12,
-                                            fontWeight: FontWeight.bold,
+                                            fontWeight: FontWeight.w700,
                                           ),
                                         ),
                                       ],
@@ -442,10 +444,14 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                             Container(
                               padding: const EdgeInsets.all(20),
                               decoration: BoxDecoration(
-                                color: AppTheme.obsidianslate,
+                                gradient: LinearGradient(
+                                  colors: [p.heroStart, p.heroEnd],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
                                 borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: AppTheme.warmAmber.withValues(alpha: 0.6)),
-                                boxShadow: const [AppTheme.cardShadow],
+                                border: Border.all(color: p.brandPrimary.withValues(alpha: 0.45)),
+                                boxShadow: isDark ? const [] : const [AppTheme.elevatedShadow],
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -456,21 +462,21 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                                       Expanded(
                                         child: Text(
                                           'Active Job #${(_activeJobOrder!['id'] as String).substring(0, 8)}',
-                                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16),
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
                                       const SizedBox(width: 8),
                                       Flexible(
                                         child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                                           decoration: BoxDecoration(
-                                            color: _workflowStage == 'COMPLETE_DELIVERY' ? const Color(0xFF059669) : AppTheme.warmAmber,
-                                            borderRadius: BorderRadius.circular(10),
+                                            color: _workflowStage == 'COMPLETE_DELIVERY' ? AppTheme.successGreen : p.brandPrimary,
+                                            borderRadius: BorderRadius.circular(999),
                                           ),
                                           child: Text(
                                             _workflowStage.replaceAll('_', ' '),
-                                            style: TextStyle(color: _workflowStage == 'COMPLETE_DELIVERY' ? Colors.white : AppTheme.obsidianslate, fontSize: 11, fontWeight: FontWeight.bold),
+                                            style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700),
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
@@ -480,7 +486,7 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                                   const SizedBox(height: 12),
                                   Row(
                                     children: [
-                                      const Icon(Icons.circle, color: Color(0xFF10B981), size: 12),
+                                      const Icon(Icons.circle, color: AppTheme.emeraldLight, size: 11),
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
@@ -494,8 +500,8 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                                   const SizedBox(height: 6),
                                   Row(
                                     children: [
-                                      const Icon(Icons.location_on, color: AppTheme.warmAmber, size: 14),
-                                      const SizedBox(width: 8),
+                                      Icon(Icons.location_on_rounded, color: p.brandPrimary, size: 14),
+                                      const SizedBox(width: 7),
                                       Expanded(
                                         child: Text(
                                           'Drop-off: ${(_activeJobOrder!['dropoff_address'] as String?)?.isNotEmpty == true ? _activeJobOrder!['dropoff_address'] : "Dropoff Location"}',
@@ -511,12 +517,17 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                                     children: [
                                       Text(
                                         'Net Payout: ₹${((_activeJobOrder!['courier_payout'] as num?)?.toDouble() ?? 0.0).toStringAsFixed(2)}',
-                                        style: const TextStyle(color: Color(0xFF34D399), fontWeight: FontWeight.bold, fontSize: 14),
+                                        style: AppTheme.currencyStyle(fontSize: 15, color: const Color(0xFF34D399)),
                                       ),
                                       if (_liveEtaText.isNotEmpty)
                                         Text(
                                           _liveEtaText,
-                                          style: const TextStyle(color: AppTheme.warmAmber, fontWeight: FontWeight.bold, fontSize: 12),
+                                          style: const TextStyle(
+                                            color: AppTheme.skyAccent,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 12,
+                                            fontFeatures: [FontFeature.tabularFigures()],
+                                          ),
                                         ),
                                     ],
                                   ),
@@ -530,8 +541,8 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                               height: 210,
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: AppTheme.borderSubtle),
-                                boxShadow: const [AppTheme.cardShadow],
+                                border: Border.all(color: p.border),
+                                boxShadow: isDark ? const [] : const [AppTheme.cardShadow],
                               ),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(20),
@@ -551,20 +562,20 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                             Container(
                               padding: const EdgeInsets.all(18),
                               decoration: BoxDecoration(
-                                color: Colors.white,
+                                color: p.surface,
                                 borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: AppTheme.borderSubtle),
-                                boxShadow: const [AppTheme.cardShadow],
+                                border: Border.all(color: p.border),
+                                boxShadow: isDark ? const [] : const [AppTheme.cardShadow],
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   if (_workflowStage == 'NAVIGATE_TO_PICKUP') ...[
-                                    const Text('Stage 1: Navigate to Pickup Location', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textDark)),
+                                    Text('Stage 1: Navigate to Pickup Location', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: p.textPrimary)),
                                     const SizedBox(height: 8),
                                     Text(
                                       'Package: ${(_activeJobOrder!['package_type'] as String?) ?? "Parcel"}\nInstructions: ${(_activeJobOrder!['instructions'] as String?) ?? "Handle carefully"}',
-                                      style: const TextStyle(color: AppTheme.textMuted, height: 1.4, fontSize: 13),
+                                      style: TextStyle(color: p.textSecondary, height: 1.4, fontSize: 13),
                                     ),
                                     const SizedBox(height: 16),
                                     SizedBox(
@@ -575,23 +586,24 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                                         icon: const Icon(Icons.pin_drop_rounded),
                                         label: const Text('Arrived at Pickup — Confirm OTP', style: TextStyle(fontWeight: FontWeight.bold)),
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppTheme.obsidianslate,
-                                          foregroundColor: Colors.white,
+                                          backgroundColor: p.brandPrimary,
+                                          foregroundColor: p.onBrandPrimary,
                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                                         ),
                                       ),
                                     ),
                                   ] else if (_workflowStage == 'CONFIRM_PICKUP') ...[
-                                    const Text('Stage 2: Confirm Package Pickup', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textDark)),
+                                    Text('Stage 2: Confirm Package Pickup', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: p.textPrimary)),
                                     const SizedBox(height: 8),
-                                    const Text('Ask sender for their pickup verification OTP:', style: TextStyle(color: AppTheme.textMuted, fontSize: 13)),
+                                    Text('Ask sender for their pickup verification OTP:', style: TextStyle(color: p.textSecondary, fontSize: 13)),
                                     const SizedBox(height: 12),
                                     TextField(
                                       controller: _otpController,
                                       keyboardType: TextInputType.number,
-                                      decoration: const InputDecoration(
+                                      style: TextStyle(color: p.textPrimary),
+                                      decoration: InputDecoration(
                                         labelText: 'Enter Pickup OTP',
-                                        prefixIcon: Icon(Icons.lock_outline, color: AppTheme.obsidianslate),
+                                        prefixIcon: Icon(Icons.lock_outline, color: p.brandPrimary),
                                       ),
                                     ),
                                     const SizedBox(height: 16),
@@ -603,16 +615,16 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                                         icon: const Icon(Icons.check_circle_outline_rounded),
                                         label: Text(_isSubmitting ? 'Verifying...' : 'Verify OTP & Start In Transit', style: const TextStyle(fontWeight: FontWeight.bold)),
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppTheme.obsidianslate,
-                                          foregroundColor: Colors.white,
+                                          backgroundColor: p.brandPrimary,
+                                          foregroundColor: p.onBrandPrimary,
                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                                         ),
                                       ),
                                     ),
                                   ] else if (_workflowStage == 'IN_TRANSIT') ...[
-                                    const Text('Stage 3: Package in Transit', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textDark)),
+                                    Text('Stage 3: Package in Transit', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: p.textPrimary)),
                                     const SizedBox(height: 8),
-                                    const Text('Streaming live telemetry coordinates to customer map...', style: TextStyle(color: AppTheme.textMuted, height: 1.4, fontSize: 13)),
+                                    Text('Streaming live telemetry coordinates to customer map...', style: TextStyle(color: p.textSecondary, height: 1.4, fontSize: 13)),
                                     const SizedBox(height: 16),
                                     SizedBox(
                                       width: double.infinity,
@@ -622,24 +634,24 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                                         icon: const Icon(Icons.flag_rounded),
                                         label: const Text('Arrived at Destination — Complete', style: TextStyle(fontWeight: FontWeight.bold)),
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(0xFF059669),
+                                          backgroundColor: p.success,
                                           foregroundColor: Colors.white,
                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                                         ),
                                       ),
                                     ),
                                   ] else if (_workflowStage == 'COMPLETE_DELIVERY') ...[
-                                    const Text('Stage 4: Proof of Delivery & Settlement', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textDark)),
+                                    Text('Stage 4: Proof of Delivery & Settlement', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: p.textPrimary)),
                                     const SizedBox(height: 8),
-                                    const Text('Capture a photograph of the package at destination:', style: TextStyle(color: AppTheme.textMuted, fontSize: 13)),
+                                    Text('Capture a photograph of the package at destination:', style: TextStyle(color: p.textSecondary, fontSize: 13)),
                                     const SizedBox(height: 12),
                                     OutlinedButton.icon(
                                       onPressed: _isUploadingProof ? null : _confirmDeliveryProof,
                                       icon: _isUploadingProof ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.verified_outlined),
                                       label: Text(_proofPath != null ? 'Handover Proof Confirmed ✓' : 'Confirm Handover Proof'),
                                       style: OutlinedButton.styleFrom(
-                                        foregroundColor: AppTheme.obsidianslate,
-                                        side: const BorderSide(color: AppTheme.borderSubtle),
+                                        foregroundColor: p.textPrimary,
+                                        side: BorderSide(color: p.border),
                                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                       ),
                                     ),
@@ -647,9 +659,10 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                                     TextField(
                                       controller: _dropoffOtpController,
                                       keyboardType: TextInputType.number,
-                                      decoration: const InputDecoration(
+                                      style: TextStyle(color: p.textPrimary),
+                                      decoration: InputDecoration(
                                         labelText: 'Enter Recipient Dropoff OTP',
-                                        prefixIcon: Icon(Icons.lock_outline, color: AppTheme.obsidianslate),
+                                        prefixIcon: Icon(Icons.lock_outline, color: p.brandPrimary),
                                       ),
                                     ),
                                     const SizedBox(height: 16),
@@ -661,7 +674,7 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                                         icon: const Icon(Icons.check_circle_rounded),
                                         label: Text(_isSubmitting ? 'Settling...' : 'Finalize Delivery & Settle Earnings', style: const TextStyle(fontWeight: FontWeight.bold)),
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(0xFF059669),
+                                          backgroundColor: p.success,
                                           foregroundColor: Colors.white,
                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                                         ),
@@ -682,8 +695,8 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                                 icon: const Icon(Icons.radar_rounded),
                                 label: const Text('Return to Courier Radar', style: TextStyle(fontWeight: FontWeight.bold)),
                                 style: OutlinedButton.styleFrom(
-                                  foregroundColor: AppTheme.textDark,
-                                  side: const BorderSide(color: AppTheme.borderSubtle),
+                                  foregroundColor: p.textPrimary,
+                                  side: BorderSide(color: p.border),
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                                 ),
                               ),

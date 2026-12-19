@@ -188,52 +188,77 @@ class DeliveriesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final deliveriesState = ref.watch(deliveriesProvider);
     final notifier = ref.read(deliveriesProvider.notifier);
+    final isDark = AppTheme.isDark(context);
 
     final filteredList = deliveriesState.filteredOrders;
 
     return ColoredBox(
-      color: AppTheme.canvasBg,
+      color: AppTheme.canvasColor(context),
       child: Column(
         children: [
-          // Sub-Header
+          // Constrained Sub-Header + Segmented Control (aligned with 720px content column)
           Container(
-            color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Row(
-              children: [
-                const Text('My Deliveries', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppTheme.textDark)),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppTheme.obsidianslate.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '${deliveriesState.orders.length}',
-                    style: const TextStyle(color: AppTheme.obsidianslate, fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: AppTheme.cardColor(context),
+              border: Border(bottom: BorderSide(color: AppTheme.borderColor(context))),
             ),
-          ),
-
-          // Segmented Control Filter Bar
-          Container(
-            color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                children: [
-                  _buildFilterPill(context, ref, 'All (${deliveriesState.orders.length})', 0, deliveriesState.selectedFilterIndex),
-                  _buildFilterPill(context, ref, 'Active (${deliveriesState.orders.where((o) => o.isActive).length})', 1, deliveriesState.selectedFilterIndex),
-                  _buildFilterPill(context, ref, 'Completed (${deliveriesState.orders.where((o) => !o.isActive).length})', 2, deliveriesState.selectedFilterIndex),
-                ],
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: AppTheme.maxContentWidth),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                      child: Row(
+                        children: [
+                          Text(
+                            'My Deliveries',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                              color: AppTheme.titleColor(context),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: (isDark ? AppTheme.highContrastAmber : AppTheme.obsidianslate).withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '${deliveriesState.orders.length}',
+                              style: TextStyle(
+                                color: isDark ? AppTheme.highContrastAmber : AppTheme.obsidianslate,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: AppTheme.subtleColor(context),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
+                            _buildFilterPill(context, ref, 'All (${deliveriesState.orders.length})', 0, deliveriesState.selectedFilterIndex),
+                            _buildFilterPill(context, ref, 'Active (${deliveriesState.orders.where((o) => o.isActive).length})', 1, deliveriesState.selectedFilterIndex),
+                            _buildFilterPill(context, ref, 'Completed (${deliveriesState.orders.where((o) => !o.isActive).length})', 2, deliveriesState.selectedFilterIndex),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -245,20 +270,20 @@ class DeliveriesScreen extends ConsumerWidget {
                 constraints: const BoxConstraints(maxWidth: AppTheme.maxContentWidth),
                 child: RefreshIndicator(
                   onRefresh: notifier.fetchOrders,
-                  color: AppTheme.obsidianslate,
+                  color: isDark ? AppTheme.highContrastAmber : AppTheme.obsidianslate,
                   child: deliveriesState.isLoading && filteredList.isEmpty
                       ? ListView(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                           children: const [
-                            SkeletonCard(height: 128),
-                            SkeletonCard(height: 128),
-                            SkeletonCard(height: 128),
+                            SkeletonCard(height: 136),
+                            SkeletonCard(height: 136),
+                            SkeletonCard(height: 136),
                           ],
                         )
                       : filteredList.isEmpty
                           ? ListView(
                               physics: const AlwaysScrollableScrollPhysics(),
-                              padding: const EdgeInsets.fromLTRB(16, 40, 16, 24),
+                              padding: const EdgeInsets.fromLTRB(16, 36, 16, 96),
                               children: [
                                 EmptyStateCard(
                                   icon: Icons.inbox_outlined,
@@ -271,7 +296,7 @@ class DeliveriesScreen extends ConsumerWidget {
                               ],
                             )
                           : ListView.builder(
-                              padding: const EdgeInsets.all(16),
+                              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                               itemCount: filteredList.length,
                               itemBuilder: (context, index) {
                                 final order = filteredList[index];
@@ -289,27 +314,32 @@ class DeliveriesScreen extends ConsumerWidget {
 
   Widget _buildFilterPill(BuildContext context, WidgetRef ref, String label, int index, int selectedIndex) {
     final isSelected = selectedIndex == index;
+    final isDark = AppTheme.isDark(context);
 
     return Expanded(
       child: GestureDetector(
         onTap: () => ref.read(deliveriesProvider.notifier).setFilter(index),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(vertical: 9),
           decoration: BoxDecoration(
-            color: isSelected ? Colors.white : Colors.transparent,
+            color: isSelected
+                ? (isDark ? AppTheme.darkCanvasBg : Colors.white)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
-            boxShadow: isSelected
-                ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 4)]
+            boxShadow: isSelected && !isDark
+                ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 4)]
                 : [],
           ),
           child: Text(
             label,
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-              color: isSelected ? AppTheme.obsidianslate : AppTheme.textMuted,
+              color: isSelected
+                  ? (isDark ? AppTheme.highContrastAmber : AppTheme.obsidianslate)
+                  : AppTheme.mutedColor(context),
             ),
           ),
         ),
@@ -318,119 +348,119 @@ class DeliveriesScreen extends ConsumerWidget {
   }
 
   Widget _buildDeliveryCard(BuildContext context, DeliveryItem order) {
-    Color statusBg = AppTheme.statusSearchingBg;
-    Color statusText = AppTheme.statusSearchingText;
+    final isDark = AppTheme.isDark(context);
+    final p = context.palette;
 
-    if (order.status == 'DELIVERED') {
-      statusBg = AppTheme.statusDeliveredBg;
-      statusText = AppTheme.statusDeliveredText;
-    } else if (order.status == 'PICKED_UP' || order.status == 'IN_TRANSIT') {
-      statusBg = AppTheme.statusTransitBg;
-      statusText = AppTheme.statusTransitText;
-    }
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.borderSubtle),
-        boxShadow: const [AppTheme.cardShadow],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header: Order ID & Status Pill
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Text('#${order.id.length > 8 ? order.id.substring(0, 8) : order.id}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textDark)),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(6)),
-                      child: Text('${order.vehicle} • ${order.distance}', style: const TextStyle(fontSize: 10, color: AppTheme.textMuted, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: statusBg, borderRadius: BorderRadius.circular(8)),
-                child: Text(
-                  order.status.replaceAll('_', ' '),
-                  style: TextStyle(color: statusText, fontSize: 10, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
+    return Hero(
+      tag: 'order-card-${order.id}',
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: p.border),
+            boxShadow: isDark ? const [] : const [AppTheme.cardShadow],
           ),
-          const Divider(height: 18, color: AppTheme.borderSubtle),
-
-          // Route Visual Connector
-          Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Column(
+              // Header: Order ID & Live Pulsing Status Pill
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Icon(Icons.circle, color: Color(0xFF10B981), size: 10),
-                  Container(width: 2, height: 26, color: const Color(0xFFCBD5E1)),
-                  const Icon(Icons.location_on, color: AppTheme.warmAmber, size: 14),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Text(
+                          '#${order.id.length > 8 ? order.id.substring(0, 8) : order.id}',
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: p.textPrimary),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(color: p.subtleSurface, borderRadius: BorderRadius.circular(6)),
+                            child: Text(
+                              '${order.vehicle} • ${order.distance}',
+                              style: TextStyle(fontSize: 10.5, color: p.textSecondary, fontWeight: FontWeight.w600),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  DeliveryStatusBadge(status: order.status),
                 ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(order.pickupAddress, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textDark), overflow: TextOverflow.ellipsis),
-                    const SizedBox(height: 10),
-                    Text(order.dropoffAddress, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textDark), overflow: TextOverflow.ellipsis),
-                  ],
-                ),
+              Divider(height: 18, color: p.border),
+
+              // Route Visual Connector
+              Row(
+                children: [
+                  Column(
+                    children: [
+                      const Icon(Icons.circle, color: AppTheme.emeraldLight, size: 10),
+                      Container(width: 2, height: 26, color: p.border),
+                      Icon(Icons.location_on_rounded, color: p.brandPrimary, size: 14),
+                    ],
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(order.pickupAddress, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.textPrimary), overflow: TextOverflow.ellipsis),
+                        const SizedBox(height: 10),
+                        Text(order.dropoffAddress, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.textPrimary), overflow: TextOverflow.ellipsis),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              Divider(height: 18, color: p.border),
+
+              // Footer Action Row
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('₹${order.fare.toStringAsFixed(2)}', style: AppTheme.currencyStyle(fontSize: 18, color: p.textPrimary)),
+                  if (order.isActive)
+                    ElevatedButton.icon(
+                      onPressed: () => context.go('/tracking/${order.id}'),
+                      icon: const Icon(Icons.radar_rounded, size: 16),
+                      label: const Text('Track Live', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: p.brandPrimary,
+                        foregroundColor: p.onBrandPrimary,
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    )
+                  else
+                    OutlinedButton.icon(
+                      onPressed: () => context.go('/customer'),
+                      icon: const Icon(Icons.refresh_rounded, size: 16),
+                      label: const Text('Rebook', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.textPrimary,
+                        side: BorderSide(color: p.border),
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                ],
               ),
             ],
           ),
-          const Divider(height: 18, color: AppTheme.borderSubtle),
-
-          // Footer Action Row
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('₹${order.fare.toStringAsFixed(2)}', style: AppTheme.currencyStyle(fontSize: 18)),
-              if (order.isActive)
-                ElevatedButton.icon(
-                  onPressed: () => context.go('/tracking/${order.id}'),
-                  icon: const Icon(Icons.radar_rounded, size: 16),
-                  label: const Text('Track Live', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.obsidianslate,
-                    foregroundColor: Colors.white,
-                    minimumSize: Size.zero,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                )
-              else
-                OutlinedButton.icon(
-                  onPressed: () => context.go('/customer'),
-                  icon: const Icon(Icons.refresh_rounded, size: 16),
-                  label: const Text('Rebook', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.textDark,
-                    side: const BorderSide(color: AppTheme.borderSubtle),
-                    minimumSize: Size.zero,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }

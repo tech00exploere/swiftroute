@@ -217,6 +217,7 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
 
     _overlayEntry = OverlayEntry(
       builder: (context) {
+        final p = context.palette;
         return CompositedTransformFollower(
           link: _layerLink,
           showWhenUnlinked: false,
@@ -228,12 +229,12 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
               child: Material(
                 elevation: 12,
                 borderRadius: BorderRadius.circular(16),
-                color: Colors.white,
-                shadowColor: const Color(0x0A0F172A),
+                color: p.surface,
+                shadowColor: AppTheme.obsidianslate.withValues(alpha: 0.14),
                 child: Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppTheme.borderSubtle),
+                    border: Border.all(color: p.border),
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(16),
@@ -241,7 +242,7 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       shrinkWrap: true,
                       itemCount: suggestions.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                      separatorBuilder: (_, __) => Divider(height: 1, color: p.border),
                       itemBuilder: (ctx, index) {
                         final item = suggestions[index];
                         final isPickup = activeField == 'pickup';
@@ -253,18 +254,18 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
                             leading: Icon(
                               isPickup ? Icons.circle : Icons.location_on,
-                              color: isPickup ? const Color(0xFF10B981) : AppTheme.warmAmber,
+                              color: isPickup ? AppTheme.emeraldLight : p.brandPrimary,
                               size: isPickup ? 12 : 18,
                             ),
                             title: Text(
                               item.title,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textDark),
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: p.textPrimary),
                               overflow: TextOverflow.ellipsis,
                             ),
                             subtitle: item.subtitle.isNotEmpty
                                 ? Text(
                                     item.subtitle,
-                                    style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                                    style: TextStyle(fontSize: 11, color: p.textSecondary),
                                     overflow: TextOverflow.ellipsis,
                                   )
                                 : null,
@@ -473,14 +474,16 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
         bool isProcessingTopUp = false;
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
+            final p = ctx.palette;
             return SafeArea(
               child: Padding(
                 padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
                 child: Container(
                   padding: const EdgeInsets.all(24),
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                    border: Border(top: BorderSide(color: p.border)),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -489,36 +492,36 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Insufficient Wallet Balance', style: AppTheme.headingMd),
+                          Text('Insufficient Wallet Balance', style: AppTheme.headingMd.copyWith(color: p.textPrimary)),
                           IconButton(
                             onPressed: isProcessingTopUp ? null : () => Navigator.pop(ctx),
-                            icon: const Icon(Icons.close),
+                            icon: Icon(Icons.close, color: p.textSecondary),
                           ),
                         ],
                       ),
                       const SizedBox(height: 8),
                       Text(
                         'Your current balance (₹${currentInr.toStringAsFixed(2)}) is less than the required fare (₹${requiredInr.toStringAsFixed(2)}).',
-                        style: AppTheme.caption,
+                        style: AppTheme.caption.copyWith(color: p.textSecondary),
                       ),
                       const SizedBox(height: 16),
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: AppTheme.statusSearchingBg,
+                          color: p.brandPrimary.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                          border: Border.all(color: AppTheme.warmAmber),
+                          border: Border.all(color: p.brandPrimary.withValues(alpha: 0.4)),
                         ),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text(
+                            Text(
                               'Top-Up Amount Needed:',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.statusSearchingText),
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: p.brandPrimary),
                             ),
                             Text(
                               '₹${shortfallInr.toStringAsFixed(2)}',
-                              style: AppTheme.currencyStyle(fontSize: 18, color: AppTheme.statusSearchingText),
+                              style: AppTheme.currencyStyle(fontSize: 18, color: p.brandPrimary),
                             ),
                           ],
                         ),
@@ -590,11 +593,14 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
   @override
   Widget build(BuildContext context) {
     final hasBothCoords = _pickupCoords.isNotEmpty && _dropoffCoords.isNotEmpty;
+    final isDark = AppTheme.isDark(context);
+    final isReadyToBook = hasBothCoords && _isBackendConnected && !_isBooking;
 
     return ColoredBox(
-      color: AppTheme.canvasBg,
+      color: AppTheme.canvasColor(context),
       child: SingleChildScrollView(
         child: ResponsivePageContainer(
+          padding: const EdgeInsets.fromLTRB(AppTheme.spaceMd, AppTheme.spaceMd, AppTheme.spaceMd, 96),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -604,10 +610,10 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                     child: Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: AppTheme.cardColor(context),
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppTheme.borderSubtle),
-                        boxShadow: const [AppTheme.cardShadow],
+                        border: Border.all(color: AppTheme.borderColor(context)),
+                        boxShadow: isDark ? const [] : const [AppTheme.cardShadow],
                       ),
                       child: IntrinsicHeight(
                         child: Row(
@@ -621,7 +627,7 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                                   width: 10,
                                   height: 10,
                                   decoration: const BoxDecoration(
-                                    color: Color(0xFF10B981),
+                                    color: AppTheme.emeraldLight,
                                     shape: BoxShape.circle,
                                   ),
                                 ),
@@ -629,10 +635,10 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                                   child: Container(
                                     width: 2,
                                     margin: const EdgeInsets.symmetric(vertical: 4),
-                                    color: const Color(0xFFCBD5E1),
+                                    color: AppTheme.borderColor(context),
                                   ),
                                 ),
-                                const Icon(Icons.location_on_rounded, color: AppTheme.warmAmber, size: 18),
+                                const Icon(Icons.location_on_rounded, color: AppTheme.highContrastAmber, size: 18),
                                 const SizedBox(height: 6),
                               ],
                             ),
@@ -647,30 +653,38 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      const Flexible(
+                                      Flexible(
                                         child: Text(
                                           'PICKUP LOCATION',
-                                          style: TextStyle(color: AppTheme.textMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                                          style: TextStyle(color: AppTheme.mutedColor(context), fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5),
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
                                       const SizedBox(width: 6),
-                                      InkWell(
-                                        onTap: _useCurrentLocation,
-                                        borderRadius: BorderRadius.circular(6),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFD1FAE5),
-                                            borderRadius: BorderRadius.circular(6),
-                                          ),
-                                          child: const Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(Icons.my_location_rounded, color: Color(0xFF047857), size: 11),
-                                              SizedBox(width: 4),
-                                              Text('Current Location', style: TextStyle(color: Color(0xFF047857), fontSize: 10, fontWeight: FontWeight.bold)),
-                                            ],
+                                      Flexible(
+                                        child: InkWell(
+                                          onTap: _useCurrentLocation,
+                                          borderRadius: BorderRadius.circular(6),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: isDark ? AppTheme.successGreen.withValues(alpha: 0.22) : AppTheme.statusDeliveredBg,
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(Icons.my_location_rounded, color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857), size: 11),
+                                                const SizedBox(width: 4),
+                                                Flexible(
+                                                  child: Text(
+                                                    'Current Location',
+                                                    style: TextStyle(color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857), fontSize: 10, fontWeight: FontWeight.bold),
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -680,41 +694,44 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                                   TextField(
                                     controller: _pickupController,
                                     onChanged: (q) => _onAddressQueryChanged(q, 'pickup'),
-                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textDark),
+                                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.titleColor(context)),
                                     decoration: InputDecoration(
                                       hintText: 'Enter pickup address',
-                                      hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13, fontWeight: FontWeight.normal),
+                                      hintStyle: TextStyle(color: AppTheme.mutedColor(context).withValues(alpha: 0.75), fontSize: 13, fontWeight: FontWeight.normal),
+                                      filled: false,
                                       isDense: true,
                                       contentPadding: const EdgeInsets.symmetric(vertical: 4),
                                       border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
                                       suffixIcon: _isSearching
                                           ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
                                           : null,
                                     ),
                                   ),
 
-                                  const Divider(height: 18, color: AppTheme.borderSubtle),
+                                  Divider(height: 18, color: AppTheme.borderColor(context)),
 
                                   // Dropoff Input Row
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      const Flexible(
+                                      Flexible(
                                         child: Text(
                                           'DROP-OFF LOCATION',
-                                          style: TextStyle(color: AppTheme.textMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                                          style: TextStyle(color: AppTheme.mutedColor(context), fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5),
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
                                       const SizedBox(width: 6),
                                       InkWell(
                                         onTap: _swapAddresses,
-                                        child: const Row(
+                                        child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            Icon(Icons.swap_vert_rounded, color: AppTheme.obsidianslate, size: 14),
-                                            SizedBox(width: 2),
-                                            Text('Swap', style: TextStyle(color: AppTheme.obsidianslate, fontSize: 10, fontWeight: FontWeight.bold)),
+                                            Icon(Icons.swap_vert_rounded, color: isDark ? AppTheme.highContrastAmber : AppTheme.obsidianslate, size: 14),
+                                            const SizedBox(width: 2),
+                                            Text('Swap', style: TextStyle(color: isDark ? AppTheme.highContrastAmber : AppTheme.obsidianslate, fontSize: 10, fontWeight: FontWeight.bold)),
                                           ],
                                         ),
                                       ),
@@ -724,13 +741,16 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                                   TextField(
                                     controller: _dropoffController,
                                     onChanged: (q) => _onAddressQueryChanged(q, 'dropoff'),
-                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.textDark),
-                                    decoration: const InputDecoration(
+                                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppTheme.titleColor(context)),
+                                    decoration: InputDecoration(
                                       hintText: 'Where are we delivering?',
-                                      hintStyle: TextStyle(color: Color(0xFF94A3B8), fontSize: 13, fontWeight: FontWeight.normal),
+                                      hintStyle: TextStyle(color: AppTheme.mutedColor(context).withValues(alpha: 0.75), fontSize: 13, fontWeight: FontWeight.normal),
+                                      filled: false,
                                       isDense: true,
-                                      contentPadding: EdgeInsets.symmetric(vertical: 4),
+                                      contentPadding: const EdgeInsets.symmetric(vertical: 4),
                                       border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
                                     ),
                                   ),
                                 ],
@@ -741,179 +761,298 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 18),
 
-                  // 2. Compact Horizontal Fleet Selector (Above the Fold Priority)
+                  // 2. Adaptive Fleet Selector Grid (4 columns on desktop, 2x2 on phone — zero scroll overflow)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Choose Vehicle / Fleet', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark)),
-                      Text(
-                        hasBothCoords && _isBackendConnected ? '~${(_routeDistanceMeters / 1000).toStringAsFixed(1)} km' : 'Select route',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textMuted),
+                      Flexible(
+                        child: Text(
+                          'Choose Vehicle / Fleet',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.titleColor(context)),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        child: Text(
+                          hasBothCoords && _isBackendConnected ? '~${(_routeDistanceMeters / 1000).toStringAsFixed(1)} km' : 'Select route',
+                          key: ValueKey(hasBothCoords && _isBackendConnected ? _routeDistanceMeters : -1),
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.mutedColor(context)),
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
 
-                  SizedBox(
-                    height: 94,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _services.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 10),
-                      itemBuilder: (context, index) {
-                        final item = _services[index];
-                        final isSelected = _selectedServiceIndex == index;
-                        final color = item['color'] as Color;
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final crossAxisCount = constraints.maxWidth >= 560 ? 4 : 2;
+                      final cardHeight = crossAxisCount == 4 ? 112.0 : 98.0;
+                      return GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: _services.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: crossAxisCount,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
+                          mainAxisExtent: cardHeight,
+                        ),
+                        itemBuilder: (context, index) {
+                          final item = _services[index];
+                          final isSelected = _selectedServiceIndex == index;
+                          final color = item['color'] as Color;
+                          final selectedBg = isDark ? const Color(0xFF172542) : AppTheme.obsidianslate;
+                          final selectedBorder = context.palette.brandPrimary;
 
-                        return GestureDetector(
-                          onTap: () {
-                            if (!mounted) return;
-                            setState(() => _selectedServiceIndex = index);
-                            if (hasBothCoords) {
-                              _fetchPricingEstimate();
-                            }
-                          },
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            width: 140,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: isSelected ? AppTheme.obsidianslate : Colors.white,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: isSelected ? AppTheme.obsidianslate : AppTheme.borderSubtle,
-                                width: isSelected ? 2 : 1,
+                          return Semantics(
+                            button: true,
+                            selected: isSelected,
+                            label: '${item['title']}, ${item['priceHint']}',
+                            child: GestureDetector(
+                              onTap: () {
+                                if (!mounted) return;
+                                setState(() => _selectedServiceIndex = index);
+                                if (hasBothCoords) {
+                                  _fetchPricingEstimate();
+                                }
+                              },
+                              child: AnimatedScale(
+                                duration: const Duration(milliseconds: 160),
+                                scale: isSelected ? 1.0 : 0.985,
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 200),
+                                  curve: Curves.easeOutCubic,
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: isSelected ? selectedBg : AppTheme.cardColor(context),
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                      color: isSelected ? selectedBorder : AppTheme.borderColor(context),
+                                      width: isSelected ? 2 : 1,
+                                    ),
+                                    boxShadow: isDark ? const [] : const [AppTheme.cardShadow],
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Hero(
+                                            tag: 'fleet-icon-${item['title']}',
+                                            child: Container(
+                                              padding: const EdgeInsets.all(6),
+                                              decoration: BoxDecoration(
+                                                color: isSelected
+                                                    ? AppTheme.accentOrange.withValues(alpha: 0.2)
+                                                    : color.withValues(alpha: 0.12),
+                                                borderRadius: BorderRadius.circular(10),
+                                              ),
+                                              child: Icon(
+                                                item['icon'] as IconData,
+                                                color: isSelected ? AppTheme.accentOrangeLight : color,
+                                                size: 18,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Flexible(
+                                            child: Text(
+                                              item['priceHint'] as String,
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                                fontFeatures: const [FontFeature.tabularFigures()],
+                                                color: isSelected
+                                                    ? const Color(0xFFFBBF24)
+                                                    : AppTheme.mutedColor(context),
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            item['title'] as String,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12.5,
+                                              color: isSelected ? Colors.white : AppTheme.titleColor(context),
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          Text(
+                                            item['subtitle'] as String,
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              color: isSelected ? Colors.white70 : AppTheme.mutedColor(context),
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                              boxShadow: const [AppTheme.cardShadow],
                             ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(6),
-                                      decoration: BoxDecoration(
-                                        color: isSelected ? Colors.white.withValues(alpha: 0.15) : color.withValues(alpha: 0.1),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Icon(item['icon'] as IconData, color: isSelected ? AppTheme.warmAmber : color, size: 18),
-                                    ),
-                                    Text(
-                                      item['priceHint'] as String,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: isSelected ? const Color(0xFF38BDF8) : AppTheme.textMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      item['title'] as String,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
-                                        color: isSelected ? Colors.white : AppTheme.textDark,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    Text(
-                                      item['subtitle'] as String,
-                                      style: TextStyle(
-                                        fontSize: 9,
-                                        color: isSelected ? Colors.white70 : AppTheme.textMuted,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+                          );
+                        },
+                      );
+                    },
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
 
-                  // 3. Primary Booking & Direct Razorpay Payment CTAs
+                  // 3. Animated Primary Booking & Direct Razorpay Payment CTAs
                   Column(
                     children: [
-                      SizedBox(
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 240),
+                        curve: Curves.easeOutCubic,
                         width: double.infinity,
-                        height: 52,
-                        child: ElevatedButton(
-                          onPressed: (hasBothCoords && _isBackendConnected && !_isBooking) ? _bookDelivery : null,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.obsidianslate,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              if (_isBooking) ...[
-                                const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)),
-                                const SizedBox(width: 10),
-                                const Text('Dispatching Delivery...', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                              ] else if (hasBothCoords && _isBackendConnected) ...[
-                                const Icon(Icons.bolt_rounded, color: AppTheme.warmAmber, size: 20),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'Book ${_services[_selectedServiceIndex]['title']}',
-                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                                ),
-                                const Spacer(),
-                                Text(
-                                  '₹$_displayFare',
-                                  style: AppTheme.currencyStyle(fontSize: 20, color: Colors.white),
-                                ),
-                              ] else ...[
-                                const Icon(Icons.location_searching_rounded, size: 18),
-                                const SizedBox(width: 8),
-                                const Text('Enter Locations to Calculate Fare', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-                              ],
-                            ],
+                        height: 54,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          color: isReadyToBook
+                              ? context.palette.brandPrimary
+                              : context.palette.subtleSurface,
+                          border: isReadyToBook ? null : Border.all(color: context.palette.border),
+                          boxShadow: isReadyToBook ? const [AppTheme.brandGlowShadow] : const [],
+                        ),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: isReadyToBook ? _bookDelivery : null,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 18),
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 220),
+                                child: _isBooking
+                                    ? const Row(
+                                        key: ValueKey('booking'),
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              color: Colors.white,
+                                              strokeWidth: 2,
+                                            ),
+                                          ),
+                                          SizedBox(width: 10),
+                                          Text(
+                                            'Dispatching Delivery...',
+                                            style: TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
+                                      )
+                                    : (hasBothCoords && _isBackendConnected)
+                                        ? Row(
+                                            key: ValueKey('ready-$_displayFare-$_selectedServiceIndex'),
+                                            children: [
+                                              const Icon(
+                                                Icons.bolt_rounded,
+                                                color: Colors.white,
+                                                size: 20,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Flexible(
+                                                child: Text(
+                                                  'Book ${_services[_selectedServiceIndex]['title']}',
+                                                  style: const TextStyle(
+                                                    fontSize: 15,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: Colors.white,
+                                                  ),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                              const Spacer(),
+                                              Text(
+                                                '₹$_displayFare',
+                                                style: AppTheme.currencyStyle(
+                                                  fontSize: 20,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            ],
+                                          )
+                                        : Row(
+                                            key: const ValueKey('disabled'),
+                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                Icons.location_searching_rounded,
+                                                size: 18,
+                                                color: context.palette.textSubtle,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Flexible(
+                                                child: Text(
+                                                  'Enter Locations to Calculate Fare',
+                                                  style: TextStyle(
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: context.palette.textSubtle,
+                                                  ),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                      if (hasBothCoords && _isBackendConnected && !_isBooking) ...[
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 46,
-                          child: OutlinedButton.icon(
-                            onPressed: _payAndBookDelivery,
-                            icon: const Icon(Icons.payment_rounded, color: Color(0xFF059669), size: 18),
-                            label: Text(
-                              'Pay via Razorpay UPI (₹$_displayFare)',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF059669)),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              side: const BorderSide(color: Color(0xFF059669)),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                            ),
-                          ),
-                        ),
-                      ],
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        child: (hasBothCoords && _isBackendConnected && !_isBooking)
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: SizedBox(
+                                  width: double.infinity,
+                                  height: 48,
+                                  child: OutlinedButton.icon(
+                                    onPressed: _payAndBookDelivery,
+                                    icon: const Icon(Icons.payment_rounded, color: AppTheme.successGreen, size: 18),
+                                    label: Text(
+                                      'Pay via Razorpay UPI (₹$_displayFare)',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.successGreen),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      side: const BorderSide(color: AppTheme.successGreen),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 28),
 
-                  // 4. Promo Rewards Banner with Crisp Gradient Scrim Overlay
+                  // 4. Promo Rewards Banner with High-Contrast Gradient Scrim Overlay
                   ClipRRect(
                     borderRadius: BorderRadius.circular(20),
                     child: Container(
-                      height: 140,
+                      height: 156,
                       decoration: const BoxDecoration(
                         color: AppTheme.obsidianslate,
                       ),
@@ -930,16 +1069,18 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                               ),
                             ),
                           ),
-                          // Crisp Dark Scrim Overlay for 100% Text Legibility
+                          // High-Contrast Multi-Stop Dark Linear Gradient Scrim
                           Positioned.fill(
                             child: DecoratedBox(
                               decoration: BoxDecoration(
                                 gradient: LinearGradient(
                                   begin: Alignment.topCenter,
                                   end: Alignment.bottomCenter,
+                                  stops: const [0.0, 0.35, 1.0],
                                   colors: [
-                                    Colors.transparent,
-                                    AppTheme.obsidianslate.withValues(alpha: 0.88),
+                                    AppTheme.obsidianslate.withValues(alpha: 0.12),
+                                    AppTheme.obsidianslate.withValues(alpha: 0.58),
+                                    AppTheme.obsidianslate.withValues(alpha: 0.94),
                                   ],
                                 ),
                               ),
@@ -953,7 +1094,7 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                               children: [
                                 Container(
                                   padding: const EdgeInsets.all(8),
-                                  decoration: const BoxDecoration(color: AppTheme.warmAmber, shape: BoxShape.circle),
+                                  decoration: const BoxDecoration(color: AppTheme.highContrastAmber, shape: BoxShape.circle),
                                   child: const Icon(Icons.stars_rounded, color: AppTheme.obsidianslate, size: 18),
                                 ),
                                 const SizedBox(width: 12),
@@ -962,9 +1103,9 @@ class _CustomerScreenState extends ConsumerState<CustomerScreen> {
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text('SwiftRoute Rewards Fleet', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.white)),
+                                      Text('SwiftRoute Rewards Fleet', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white)),
                                       SizedBox(height: 2),
-                                      Text('Earn 2 coins for every ₹100 spent on all deliveries', style: TextStyle(fontSize: 11, color: Color(0xFFCBD5E1))),
+                                      Text('Earn 2 coins for every ₹100 spent on all deliveries', style: TextStyle(fontSize: 12, color: Color(0xFFE2E8F0))),
                                     ],
                                   ),
                                 ),

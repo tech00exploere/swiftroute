@@ -343,13 +343,14 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
           };
 
     return ColoredBox(
-      color: AppTheme.canvasBg,
+      color: AppTheme.canvasColor(context),
       child: SingleChildScrollView(
         child: ResponsivePageContainer(
+          padding: const EdgeInsets.fromLTRB(AppTheme.spaceMd, AppTheme.spaceMd, AppTheme.spaceMd, 96),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Courier Dispatch Radar', style: AppTheme.headingLg),
+              Text('Courier Dispatch Radar', style: AppTheme.headingLg.copyWith(color: AppTheme.titleColor(context))),
               const SizedBox(height: 12),
                   // 1. Courier Header Dashboard Card
                   Container(
@@ -378,9 +379,20 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
                             ),
                           ],
                         ),
-                        Text(
-                          _isOnline ? "You're Online" : "You're Offline",
-                          style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
+                        Row(
+                          children: [
+                            if (_isOnline) ...[
+                              const LivePulseDot(color: AppTheme.emeraldLight, size: 9),
+                              const SizedBox(width: 8),
+                            ],
+                            Flexible(
+                              child: Text(
+                                _isOnline ? "You're Online" : "You're Offline",
+                                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.4),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 4),
                         Text(
@@ -531,10 +543,10 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Live Dispatch Radar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textDark)),
+                      Text('Live Dispatch Radar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.titleColor(context))),
                       if (_isOnline)
                         IconButton(
-                          icon: const Icon(Icons.refresh_rounded, size: 20, color: AppTheme.obsidianslate),
+                          icon: Icon(Icons.refresh_rounded, size: 20, color: AppTheme.isDark(context) ? AppTheme.highContrastAmber : AppTheme.obsidianslate),
                           onPressed: _fetchAvailableOrders,
                         ),
                     ],
@@ -581,78 +593,100 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
     final dropoffAddr = offer['dropoff_address'] as String? ?? 'Dropoff Location';
     final distance = offer['distance'] as String? ?? '';
 
+    final isDark = AppTheme.isDark(context);
+    final p = context.palette;
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: p.surface,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.warmAmber, width: 1.5),
-        boxShadow: const [AppTheme.cardShadow],
+        border: Border.all(color: p.border),
+        boxShadow: isDark ? const [] : const [AppTheme.cardShadow],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(17),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: p.brandPrimary, width: 4)),
+          ),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Flexible(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(color: AppTheme.statusSearchingBg, borderRadius: BorderRadius.circular(6)),
-                  child: Text(
-                    distance.isNotEmpty ? 'NEW OFFER • $vehicle • $distance' : 'NEW OFFER • $vehicle',
-                    style: const TextStyle(color: AppTheme.statusSearchingText, fontSize: 10, fontWeight: FontWeight.bold),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: p.brandPrimary.withValues(alpha: isDark ? 0.18 : 0.1),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          LivePulseDot(color: p.brandPrimary, size: 6),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              distance.isNotEmpty ? 'NEW OFFER • $vehicle • $distance' : 'NEW OFFER • $vehicle',
+                              style: TextStyle(color: p.brandPrimary, fontSize: 10.5, fontWeight: FontWeight.w700),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text('₹${payout.toStringAsFixed(2)}', style: AppTheme.currencyStyle(fontSize: 20, color: p.success)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text('Order #${id.length > 8 ? id.substring(0, 8) : id}', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: p.textPrimary)),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  const Icon(Icons.circle, color: AppTheme.emeraldLight, size: 10),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('Pickup: $pickupAddr', style: TextStyle(fontSize: 12.5, color: p.textPrimary), overflow: TextOverflow.ellipsis)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Icon(Icons.location_on_rounded, color: p.brandPrimary, size: 13),
+                  const SizedBox(width: 7),
+                  Expanded(child: Text('Drop-off: $dropoffAddr', style: TextStyle(fontSize: 12.5, color: p.textPrimary), overflow: TextOverflow.ellipsis)),
+                ],
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton.icon(
+                  onPressed: (_activeJobs.length >= 5 || _claimingOrderId != null) ? null : () => _claimOrder(id),
+                  icon: _claimingOrderId == id
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.bolt_rounded, color: Colors.white, size: 18),
+                  label: Text(
+                    _activeJobs.length >= 5
+                        ? 'Batch Full (5/5 Parcels)'
+                        : (_claimingOrderId == id ? 'Claiming...' : (_activeJobs.isNotEmpty ? 'Add to Delivery Batch' : 'Accept Delivery')),
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: p.brandPrimary,
+                    foregroundColor: p.onBrandPrimary,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              Text('₹${payout.toStringAsFixed(2)}', style: AppTheme.currencyStyle(fontSize: 20, color: const Color(0xFF059669))),
             ],
           ),
-          const SizedBox(height: 10),
-          Text('Order #${id.length > 8 ? id.substring(0, 8) : id}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textDark)),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              const Icon(Icons.circle, color: Color(0xFF10B981), size: 10),
-              const SizedBox(width: 8),
-              Expanded(child: Text('Pickup: $pickupAddr', style: const TextStyle(fontSize: 12, color: AppTheme.textDark), overflow: TextOverflow.ellipsis)),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              const Icon(Icons.location_on, color: AppTheme.warmAmber, size: 12),
-              const SizedBox(width: 8),
-              Expanded(child: Text('Drop-off: $dropoffAddr', style: const TextStyle(fontSize: 12, color: AppTheme.textDark), overflow: TextOverflow.ellipsis)),
-            ],
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: ElevatedButton.icon(
-              onPressed: (_activeJobs.length >= 5 || _claimingOrderId != null) ? null : () => _claimOrder(id),
-              icon: _claimingOrderId == id
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.bolt_rounded, color: AppTheme.warmAmber, size: 18),
-              label: Text(
-                _activeJobs.length >= 5
-                    ? 'Batch Full (5/5 Parcels)'
-                    : (_claimingOrderId == id ? 'Claiming...' : (_activeJobs.isNotEmpty ? 'Add to Delivery Batch' : 'Accept Delivery')),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.obsidianslate,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

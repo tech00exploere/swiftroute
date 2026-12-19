@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:swiftroute/core/network/dio_client.dart';
 import 'package:swiftroute/core/theme/app_theme.dart';
 import 'package:swiftroute/core/theme/components.dart';
+import 'package:swiftroute/core/theme/theme_provider.dart';
 import 'package:swiftroute/core/websocket/ws_manager.dart';
 import 'package:swiftroute/features/auth/auth_controller.dart';
 import 'package:swiftroute/features/auth/role_controller.dart';
@@ -82,6 +83,8 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
   Widget build(BuildContext context) {
     final currentRole = ref.watch(roleProvider);
     final authState = ref.watch(authProvider);
+    final themeMode = ref.watch(themeModeProvider);
+    final isDark = themeMode == ThemeMode.dark;
 
     final fallbackName = authState.email.isNotEmpty
         ? authState.email.split('@').first
@@ -90,16 +93,18 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
     final userPhone = authState.email.isNotEmpty ? authState.email : 'Signed in account';
 
     return ColoredBox(
-      color: AppTheme.canvasBg,
+      color: AppTheme.canvasColor(context),
       child: SingleChildScrollView(
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
         child: ResponsivePageContainer(
+          padding: const EdgeInsets.fromLTRB(AppTheme.spaceMd, AppTheme.spaceMd, AppTheme.spaceMd, 96),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
             // Sub-Header Title
-            const Row(
+            Row(
               children: [
-                Text('Profile & Settings', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppTheme.textDark)),
+                Text('Profile & Settings', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.titleColor(context))),
               ],
             ),
             const SizedBox(height: 12),
@@ -108,10 +113,10 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: AppTheme.cardColor(context),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppTheme.borderSubtle),
-                      boxShadow: const [AppTheme.cardShadow],
+                      border: Border.all(color: AppTheme.borderColor(context)),
+                      boxShadow: isDark ? const [] : const [AppTheme.cardShadow],
                     ),
                     child: Column(
                       children: [
@@ -122,7 +127,7 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                               padding: const EdgeInsets.all(3),
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                border: Border.all(color: AppTheme.warmAmber, width: 2.5),
+                                border: Border.all(color: context.palette.brandPrimary, width: 2.5),
                               ),
                               child: CircleAvatar(
                                 radius: 36,
@@ -143,12 +148,12 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                         const SizedBox(height: 12),
                         Text(
                           userName,
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textDark),
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.titleColor(context)),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           '$userPhone • verified',
-                          style: const TextStyle(color: AppTheme.textMuted, fontSize: 12),
+                          style: TextStyle(color: AppTheme.mutedColor(context), fontSize: 12),
                         ),
                         const SizedBox(height: 8),
                         Container(
@@ -169,16 +174,16 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                             ],
                           ),
                         ),
-                        const Divider(height: 24, color: AppTheme.borderSubtle),
+                        Divider(height: 24, color: AppTheme.borderColor(context)),
 
                         // Dynamic 3-Column Quick Stats Bar with Clean Vertical Dividers
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceAround,
                           children: [
                             _buildStatItem(context, 'Total Trips', '$_totalTrips', () => context.go('/customer/deliveries')),
-                            Container(width: 1, height: 28, color: AppTheme.borderSubtle),
+                            Container(width: 1, height: 28, color: AppTheme.borderColor(context)),
                             _buildStatItem(context, 'Coins', '$_coins 🪙', () {}),
-                            Container(width: 1, height: 28, color: AppTheme.borderSubtle),
+                            Container(width: 1, height: 28, color: AppTheme.borderColor(context)),
                             _buildStatItem(context, 'Wallet', '₹${(_walletBalancePaise / 100).toStringAsFixed(0)}', () => context.go('/wallet')),
                           ],
                         ),
@@ -191,9 +196,9 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: AppTheme.canvasBg,
+                      color: AppTheme.cardColor(context),
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: AppTheme.borderSubtle),
+                      border: Border.all(color: AppTheme.borderColor(context)),
                     ),
                     child: Row(
                       children: [
@@ -205,7 +210,7 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                           ),
                           child: Icon(
                             currentRole == AppRole.customer ? Icons.delivery_dining_rounded : Icons.person_rounded,
-                            color: AppTheme.warmAmber,
+                            color: AppTheme.highContrastAmber,
                             size: 22,
                           ),
                         ),
@@ -216,20 +221,20 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                             children: [
                               Text(
                                 currentRole == AppRole.customer ? 'Drive & Earn with SwiftRoute' : 'Switch to Customer View',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textDark),
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.titleColor(context)),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 currentRole == AppRole.customer ? 'Switch to Courier Partner mode for live dispatches' : 'Return to parcel booking & live tracking',
-                                style: const TextStyle(color: AppTheme.textMuted, fontSize: 11),
+                                style: TextStyle(color: AppTheme.mutedColor(context), fontSize: 11),
                               ),
                             ],
                           ),
                         ),
                         Switch(
                           value: currentRole == AppRole.courier,
-                          activeThumbColor: AppTheme.warmAmber,
-                          activeTrackColor: AppTheme.obsidianslate,
+                          activeThumbColor: Colors.white,
+                          activeTrackColor: context.palette.brandPrimary,
                           onChanged: (!authState.canSwitchToCourier && currentRole == AppRole.customer) || authState.isLoading
                               ? null
                               : (val) async {
@@ -253,19 +258,70 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 16),
+
+                  // 2b. Material 3 Dark Mode Switch Card
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardColor(context),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppTheme.borderColor(context)),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: isDark ? AppTheme.highContrastAmber.withValues(alpha: 0.16) : AppTheme.subtleColor(context),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            isDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+                            color: isDark ? AppTheme.highContrastAmber : AppTheme.obsidianslate,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Dark Mode',
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.titleColor(context)),
+                              ),
+                              Text(
+                                isDark ? 'Material 3 slate theme active' : 'Switch to low-glare dark interface',
+                                style: TextStyle(color: AppTheme.mutedColor(context), fontSize: 11),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch(
+                          value: isDark,
+                          activeThumbColor: Colors.white,
+                          activeTrackColor: context.palette.brandPrimary,
+                          onChanged: (val) {
+                            ref.read(themeModeProvider.notifier).state = val ? ThemeMode.dark : ThemeMode.light;
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 20),
 
                   // 3. Grouped Settings Section 1: Account & Payments
-                  const Text('Account & Payments', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark)),
+                  Text('Account & Payments', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.titleColor(context))),
                   const SizedBox(height: 10),
                   Material(
-                    color: Colors.white,
+                    color: AppTheme.cardColor(context),
                     borderRadius: BorderRadius.circular(18),
                     child: Container(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppTheme.borderSubtle),
-                        boxShadow: const [AppTheme.cardShadow],
+                        border: Border.all(color: AppTheme.borderColor(context)),
+                        boxShadow: isDark ? const [] : const [AppTheme.cardShadow],
                       ),
                       child: Column(
                         children: [
@@ -282,7 +338,7 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                               );
                             },
                           ),
-                          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                          Divider(height: 1, color: AppTheme.borderColor(context)),
                           _buildSettingRow(
                             context,
                             icon: Icons.account_balance_wallet_outlined,
@@ -299,16 +355,16 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                   const SizedBox(height: 20),
 
                   // Grouped Settings Section 2: Support & Security
-                  const Text('Support & Security', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textDark)),
+                  Text('Support & Security', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.titleColor(context))),
                   const SizedBox(height: 10),
                   Material(
-                    color: Colors.white,
+                    color: AppTheme.cardColor(context),
                     borderRadius: BorderRadius.circular(18),
                     child: Container(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppTheme.borderSubtle),
-                        boxShadow: const [AppTheme.cardShadow],
+                        border: Border.all(color: AppTheme.borderColor(context)),
+                        boxShadow: isDark ? const [] : const [AppTheme.cardShadow],
                       ),
                       child: Column(
                         children: [
@@ -323,7 +379,7 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                               Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportScreen()));
                             },
                           ),
-                          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                          Divider(height: 1, color: AppTheme.borderColor(context)),
                           _buildSettingRow(
                             context,
                             icon: Icons.notifications_none_outlined,
@@ -337,7 +393,7 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                               );
                             },
                           ),
-                          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                          Divider(height: 1, color: AppTheme.borderColor(context)),
                           _buildSettingRow(
                             context,
                             icon: Icons.lock_outline,
@@ -412,9 +468,9 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         child: Column(
           children: [
-            Text(value, style: AppTheme.currencyStyle(fontSize: 16)),
+            Text(value, style: AppTheme.currencyStyle(fontSize: 16, color: AppTheme.titleColor(context))),
             const SizedBox(height: 2),
-            Text(label, style: const TextStyle(color: AppTheme.textMuted, fontSize: 11)),
+            Text(label, style: TextStyle(color: AppTheme.mutedColor(context), fontSize: 11)),
           ],
         ),
       ),
@@ -437,9 +493,9 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
         decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(10)),
         child: Icon(icon, color: iconColor, size: 20),
       ),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textDark)),
-      subtitle: Text(subtitle, style: const TextStyle(color: AppTheme.textMuted, fontSize: 11)),
-      trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
+      title: Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.titleColor(context))),
+      subtitle: Text(subtitle, style: TextStyle(color: AppTheme.mutedColor(context), fontSize: 11)),
+      trailing: Icon(Icons.chevron_right_rounded, color: AppTheme.mutedColor(context)),
       onTap: onTap,
     );
   }
