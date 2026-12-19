@@ -46,8 +46,19 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
   }
 
   Future<void> _fetchProfileStats() async {
+    final auth = ref.read(authProvider);
+    if (!auth.isAuthenticated) {
+      if (mounted) {
+        setState(() {
+          _totalTrips = 0;
+          _coins = 0;
+          _walletBalancePaise = 0;
+        });
+      }
+      return;
+    }
     try {
-      final dio = DioClient().dio;
+      final dio = ref.read(dioClientProvider).dio;
 
       // 1. Fetch live wallet balance
       final walletResp = await dio.get('/wallet/balance');
@@ -81,8 +92,14 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final currentRole = ref.watch(roleProvider);
+    ref.listen<AuthState>(authProvider, (prev, next) {
+      if (prev?.userId != next.userId || prev?.role != next.role || prev?.token != next.token) {
+        _fetchProfileStats();
+      }
+    });
+
     final authState = ref.watch(authProvider);
+    final currentRole = authState.isAuthenticated ? authState.role : ref.watch(roleProvider);
     final themeMode = ref.watch(themeModeProvider);
     final isDark = themeMode == ThemeMode.dark;
 

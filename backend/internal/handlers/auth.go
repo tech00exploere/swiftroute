@@ -103,6 +103,11 @@ func (ah *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
+	capabilities := []string{"customer"}
+	if role == "COURIER" {
+		capabilities = []string{"courier", "customer"}
+	}
+
 	user := &models.User{
 		ID:               bson.NewObjectID(),
 		AuthProvider:     "password",
@@ -110,7 +115,7 @@ func (ah *AuthHandler) Register(c *gin.Context) {
 		Email:            email,
 		Phone:            strings.TrimSpace(req.Phone),
 		PasswordHash:     string(hash),
-		RoleCapabilities: []string{strings.ToLower(role)},
+		RoleCapabilities: capabilities,
 		WalletBalance:    0,
 		IsOnline:         false,
 		CurrentLocation: models.GeoJSONPoint{
@@ -131,14 +136,18 @@ func (ah *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
+	canSwitchCourier := role == "COURIER" || hasCapability(user.RoleCapabilities, "COURIER") || ah.courierAllowlist[email]
+
 	c.JSON(http.StatusCreated, gin.H{
-		"access_token": tokenString,
-		"token_type":   "Bearer",
-		"expires_in":   86400,
-		"user_id":      user.ID.Hex(),
-		"name":         user.Name,
-		"email":        user.Email,
-		"role":         role,
+		"access_token":          tokenString,
+		"token_type":            "Bearer",
+		"expires_in":            86400,
+		"user_id":               user.ID.Hex(),
+		"name":                  user.Name,
+		"email":                 user.Email,
+		"role":                  role,
+		"role_capabilities":     user.RoleCapabilities,
+		"can_switch_to_courier": canSwitchCourier,
 	})
 }
 
@@ -180,7 +189,10 @@ func (ah *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	// Enforce server-side role authorization on Login
+	canSwitchCourier := hasCapability(user.RoleCapabilities, "COURIER") || ah.courierAllowlist[email]
+
+	// Enforce server-side role authorization on Login.
+	// Every valid user account may access baseline CUSTOMER mode; COURIER and ADMIN require explicit authorization.
 	switch role {
 	case "ADMIN":
 		if !hasCapability(user.RoleCapabilities, "ADMIN") {
@@ -188,15 +200,12 @@ func (ah *AuthHandler) Login(c *gin.Context) {
 			return
 		}
 	case "COURIER":
-		if !hasCapability(user.RoleCapabilities, "COURIER") && !ah.courierAllowlist[email] {
-			c.JSON(http.StatusForbidden, gin.H{"error": "account is not authorized for COURIER role"})
+		if !canSwitchCourier {
+			c.JSON(http.StatusForbidden, gin.H{"error": "This account is registered as a Customer, not a Courier Partner. Select Customer to sign in."})
 			return
 		}
 	case "CUSTOMER":
-		if !hasCapability(user.RoleCapabilities, "CUSTOMER") {
-			c.JSON(http.StatusForbidden, gin.H{"error": "account is not authorized for CUSTOMER role"})
-			return
-		}
+		// Baseline customer access is permitted for all verified CUSTOMER, COURIER, and ADMIN accounts.
 	}
 
 	tokenString, err := signAccessToken(user.ID.Hex(), role)
@@ -206,13 +215,15 @@ func (ah *AuthHandler) Login(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"access_token": tokenString,
-		"token_type":   "Bearer",
-		"expires_in":   86400,
-		"user_id":      user.ID.Hex(),
-		"name":         user.Name,
-		"email":        user.Email,
-		"role":         role,
+		"access_token":          tokenString,
+		"token_type":            "Bearer",
+		"expires_in":            86400,
+		"user_id":               user.ID.Hex(),
+		"name":                  user.Name,
+		"email":                 user.Email,
+		"role":                  role,
+		"role_capabilities":     user.RoleCapabilities,
+		"can_switch_to_courier": canSwitchCourier,
 	})
 }
 
@@ -308,7 +319,10 @@ func (ah *AuthHandler) GoogleLogin(c *gin.Context) {
 				assignedRole = "CUSTOMER"
 			}
 
-			roleCapability := strings.ToLower(assignedRole)
+			capabilities := []string{"customer"}
+			if assignedRole == "COURIER" {
+				capabilities = []string{"courier", "customer"}
+			}
 			newUser := &models.User{
 				ID:               bson.NewObjectID(),
 				GoogleSub:        googleSub,
@@ -316,12 +330,12 @@ func (ah *AuthHandler) GoogleLogin(c *gin.Context) {
 				Name:             name,
 				Email:            email,
 				PasswordHash:     "", // Omitted for Google OAuth
-				RoleCapabilities: []string{roleCapability},
+				RoleCapabilities: capabilities,
 				WalletBalance:    0,
 				IsOnline:         false,
 				CurrentLocation: models.GeoJSONPoint{
 					Type:        "Point",
-					Coordinates: []float64{77.5946, 12.9716},
+					Coordinates: []float64{0, 0},
 				},
 				UpdatedAt: time.Now().UTC(),
 			}
@@ -340,14 +354,18 @@ func (ah *AuthHandler) GoogleLogin(c *gin.Context) {
 		return
 	}
 
+	canSwitchCourier := assignedRole == "COURIER" || hasCapability(user.RoleCapabilities, "COURIER") || ah.courierAllowlist[email]
+
 	c.JSON(http.StatusOK, gin.H{
-		"access_token": tokenString,
-		"token_type":   "Bearer",
-		"expires_in":   86400,
-		"user_id":      user.ID.Hex(),
-		"name":         user.Name,
-		"email":        user.Email,
-		"role":         assignedRole,
+		"access_token":          tokenString,
+		"token_type":            "Bearer",
+		"expires_in":            86400,
+		"user_id":               user.ID.Hex(),
+		"name":                  user.Name,
+		"email":                 user.Email,
+		"role":                  assignedRole,
+		"role_capabilities":     user.RoleCapabilities,
+		"can_switch_to_courier": canSwitchCourier,
 	})
 }
 
@@ -385,13 +403,11 @@ func (ah *AuthHandler) SwitchRole(c *gin.Context) {
 		return
 	}
 
-	// Enforce server-side authorization for target role
-	if role == "COURIER" && !hasCapability(user.RoleCapabilities, "COURIER") && !ah.courierAllowlist[strings.ToLower(user.Email)] {
+	canSwitchCourier := hasCapability(user.RoleCapabilities, "COURIER") || ah.courierAllowlist[strings.ToLower(user.Email)]
+
+	// Enforce server-side authorization for target role (all verified accounts may return to baseline CUSTOMER mode)
+	if role == "COURIER" && !canSwitchCourier {
 		c.JSON(http.StatusForbidden, gin.H{"error": "account is not authorized for Courier Partner mode"})
-		return
-	}
-	if role == "CUSTOMER" && !hasCapability(user.RoleCapabilities, "CUSTOMER") {
-		c.JSON(http.StatusForbidden, gin.H{"error": "account is not authorized for Customer mode"})
 		return
 	}
 
@@ -402,10 +418,12 @@ func (ah *AuthHandler) SwitchRole(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"access_token": tokenString,
-		"token_type":   "Bearer",
-		"expires_in":   86400,
-		"user_id":      userID,
-		"role":         role,
+		"access_token":          tokenString,
+		"token_type":            "Bearer",
+		"expires_in":            86400,
+		"user_id":               userID,
+		"role":                  role,
+		"role_capabilities":     user.RoleCapabilities,
+		"can_switch_to_courier": canSwitchCourier,
 	})
 }

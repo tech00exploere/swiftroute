@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -45,8 +46,9 @@ func NewPaymentHandler(repo *repository.Repository, hub *ws.Hub) *PaymentHandler
 // 1. POST /api/v1/payments/create-order
 func (h *PaymentHandler) CreatePaymentOrder(c *gin.Context) {
 	var req struct {
-		AmountINR float64 `json:"amount_inr" binding:"required,gt=0"`
-		Receipt   string  `json:"receipt"`
+		AmountINR      float64 `json:"amount_inr" binding:"required,gt=0"`
+		Receipt        string  `json:"receipt"`
+		ClientPlatform string  `json:"client_platform"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -64,7 +66,12 @@ func (h *PaymentHandler) CreatePaymentOrder(c *gin.Context) {
 	orderID := fmt.Sprintf("order_rzp_%d", time.Now().UnixNano())
 	mode := "sandbox"
 
-	if h.isLive {
+	// Native mobile APK test-mode support: when running with non-live test keys (`rzp_test_*`)
+	// on native mobile (where web `checkout.js` does not run), issue an authoritative server-persisted
+	// sandbox order. Production live keys (`rzp_live_*`) ALWAYS enforce live Razorpay Orders + HMAC.
+	useNativeTestSandbox := req.ClientPlatform == "mobile_native" && !strings.HasPrefix(h.keyID, "rzp_live_")
+
+	if h.isLive && !useNativeTestSandbox {
 		payload, _ := json.Marshal(map[string]interface{}{
 			"amount":   amountPaise,
 			"currency": "INR",
@@ -122,8 +129,9 @@ func (h *PaymentHandler) VerifyPayment(c *gin.Context) {
 	userIDStr := middleware.GetUserID(c)
 	userOID := repository.ParseUserObjectID(userIDStr)
 
-	// Enforce cryptographic HMAC-SHA256 verification BEFORE consuming the order in live mode (or whenever a signature is supplied)
-	if h.isLive || req.Signature != "" {
+	// Enforce cryptographic HMAC-SHA256 verification BEFORE consuming any live Razorpay order
+	isNativeTestOrder := strings.HasPrefix(req.OrderID, "order_rzp_") && !strings.HasPrefix(h.keyID, "rzp_live_")
+	if (h.isLive && !isNativeTestOrder) || strings.HasPrefix(h.keyID, "rzp_live_") || req.Signature != "" {
 		if req.Signature == "" {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "missing HMAC payment signature"})
 			return

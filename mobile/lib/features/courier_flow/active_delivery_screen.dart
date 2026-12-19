@@ -9,6 +9,8 @@ import 'package:swiftroute/core/network/dio_client.dart';
 import 'package:swiftroute/core/theme/app_theme.dart';
 import 'package:swiftroute/core/theme/components.dart';
 import 'package:swiftroute/core/websocket/ws_manager.dart';
+import 'package:swiftroute/features/auth/auth_controller.dart';
+import 'package:swiftroute/features/auth/role_controller.dart';
 import 'package:swiftroute/features/courier_flow/outbox_sync_controller.dart';
 import 'package:swiftroute/widgets/live_delivery_map.dart';
 
@@ -63,7 +65,11 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
   @override
   void initState() {
     super.initState();
-    _fetchActiveJob();
+    if (ref.read(authProvider).isAuthenticated) {
+      _fetchActiveJob();
+    } else {
+      _isLoading = false;
+    }
   }
 
   void _selectJob(int index) {
@@ -103,9 +109,19 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
   }
 
   Future<void> _fetchActiveJob() async {
+    if (!ref.read(authProvider).isAuthenticated) {
+      if (mounted) {
+        setState(() {
+          _activeJobs = [];
+          _selectedJobIndex = 0;
+          _isLoading = false;
+        });
+      }
+      return;
+    }
     setState(() => _isLoading = true);
     try {
-      final dio = DioClient().dio;
+      final dio = ref.read(dioClientProvider).dio;
       final response = await dio.get('/courier/active-job');
       if (response.statusCode == 200 && response.data is Map) {
         final parsed = parseActiveJobsResponse(Map<String, dynamic>.from(response.data as Map));
@@ -186,7 +202,7 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
           );
         }
         if (activeIds.isNotEmpty) {
-          DioClient().dio.post('/courier/telemetry', data: {
+          ref.read(dioClientProvider).dio.post('/courier/telemetry', data: {
             'order_ids': activeIds,
             'vehicle_type': vehicleType,
             'lat': pos.latitude,
@@ -223,7 +239,7 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
 
     setState(() => _isSubmitting = true);
     try {
-      await DioClient().dio.post('/deliveries/$orderId/pickup/verify', data: {'otp': otp});
+      await ref.read(dioClientProvider).dio.post('/deliveries/$orderId/pickup/verify', data: {'otp': otp});
       if (!mounted) return;
       setState(() {
         _activeJobs[_selectedJobIndex]['status'] = 'PICKED_UP';
@@ -255,7 +271,7 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
 
     setState(() => _isSubmitting = true);
     try {
-      await DioClient().dio.post('/deliveries/$orderId/dropoff/verify', data: {'otp': otp});
+      await ref.read(dioClientProvider).dio.post('/deliveries/$orderId/dropoff/verify', data: {'otp': otp});
       if (!mounted) return;
       final payout = (_activeJobOrder!['courier_payout'] as num?)?.toDouble() ?? 0.0;
       setState(() => _isSubmitting = false);
@@ -319,6 +335,24 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AuthState>(authProvider, (prev, next) {
+      if (!next.isAuthenticated) {
+        _stopGPSTelemetry();
+        if (mounted) {
+          setState(() {
+            _activeJobs = [];
+            _selectedJobIndex = 0;
+            _isLoading = false;
+          });
+        }
+        return;
+      }
+      if (next.role == AppRole.courier &&
+          (prev?.userId != next.userId || prev?.role != next.role || prev?.token != next.token)) {
+        _fetchActiveJob();
+      }
+    });
+
     final p = context.palette;
     final isDark = AppTheme.isDark(context);
 

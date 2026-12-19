@@ -19,8 +19,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
   AppRole _selectedRole = AppRole.customer;
 
   Future<void> _handleGoogleSignIn() async {
-    final role = ref.read(roleProvider);
-    final ok = await ref.read(authProvider.notifier).loginWithGoogle(role);
+    ref.read(roleProvider.notifier).setRole(_selectedRole);
+    final ok = await ref.read(authProvider.notifier).loginWithGoogle(_selectedRole);
     if (!mounted) return;
     if (ok) {
       final updatedRole = ref.read(authProvider).role;
@@ -190,30 +190,6 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                           'Fast, verified hyperlocal deliveries across your city.',
                           style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
                         ),
-                        const SizedBox(height: 14),
-                        InkWell(
-                          onTap: () => context.go('/intro'),
-                          borderRadius: BorderRadius.circular(999),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.play_circle_outline_rounded, color: AppTheme.accentOrangeLight, size: 15),
-                                SizedBox(width: 6),
-                                Text(
-                                  'Replay Intro Video',
-                                  style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                   ),
@@ -314,7 +290,10 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                       color: _selectedRole == AppRole.customer ? p.brandPrimary : p.border,
                     ),
                     showCheckmark: false,
-                    onSelected: (_) => setState(() => _selectedRole = AppRole.customer),
+                    onSelected: (_) {
+                      setState(() => _selectedRole = AppRole.customer);
+                      ref.read(roleProvider.notifier).setRole(AppRole.customer);
+                    },
                   ),
                   ChoiceChip(
                     key: const Key('welcome_role_courier'),
@@ -332,7 +311,10 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                       color: _selectedRole == AppRole.courier ? p.telemetryBlue : p.border,
                     ),
                     showCheckmark: false,
-                    onSelected: (_) => setState(() => _selectedRole = AppRole.courier),
+                    onSelected: (_) {
+                      setState(() => _selectedRole = AppRole.courier);
+                      ref.read(roleProvider.notifier).setRole(AppRole.courier);
+                    },
                   ),
                 ],
               ),
@@ -351,7 +333,10 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
           ),
           child: ElevatedButton.icon(
             key: const Key('welcome_login_btn'),
-            onPressed: () => context.go('/login'),
+            onPressed: () {
+              ref.read(roleProvider.notifier).setRole(_selectedRole);
+              context.go('/login?tab=login&role=${_selectedRole.name}');
+            },
             icon: const Icon(Icons.login_rounded, size: 19),
             label: const Text('Log In to SwiftRoute', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
             style: ElevatedButton.styleFrom(
@@ -370,7 +355,10 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
           height: 50,
           child: OutlinedButton.icon(
             key: const Key('welcome_signup_btn'),
-            onPressed: () => context.go('/login'),
+            onPressed: () {
+              ref.read(roleProvider.notifier).setRole(_selectedRole);
+              context.go('/login?tab=signup&role=${_selectedRole.name}');
+            },
             icon: Icon(Icons.person_add_alt_1_rounded, size: 19, color: p.textPrimary),
             label: Text(
               'Create New Account',
@@ -563,30 +551,6 @@ class _DesktopBrandShowcase extends StatelessWidget {
                                       Colors.transparent,
                                       AppTheme.obsidianslate.withValues(alpha: 0.88),
                                     ],
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                right: 12,
-                                top: 12,
-                                child: InkWell(
-                                  onTap: () => context.go('/intro'),
-                                  borderRadius: BorderRadius.circular(999),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.obsidianslate.withValues(alpha: 0.72),
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.play_arrow_rounded, color: AppTheme.accentOrangeLight, size: 15),
-                                        SizedBox(width: 4),
-                                        Text('Replay Intro', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-                                      ],
-                                    ),
                                   ),
                                 ),
                               ),

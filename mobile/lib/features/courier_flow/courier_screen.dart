@@ -9,6 +9,7 @@ import 'package:swiftroute/core/theme/app_theme.dart';
 import 'package:swiftroute/core/theme/components.dart';
 import 'package:swiftroute/core/websocket/ws_manager.dart';
 import 'package:swiftroute/features/auth/auth_controller.dart';
+import 'package:swiftroute/features/auth/role_controller.dart';
 
 class CourierScreen extends ConsumerStatefulWidget {
   const CourierScreen({super.key});
@@ -39,6 +40,12 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
   @override
   void initState() {
     super.initState();
+    if (ref.read(authProvider).isAuthenticated) {
+      _refreshAllCourierData();
+    }
+  }
+
+  void _refreshAllCourierData() {
     _fetchActiveJobStatus();
     _fetchAvailableOrders();
     _fetchCourierStats();
@@ -108,13 +115,15 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
 
   void _initWebSocket() {
     final auth = ref.read(authProvider);
+    if (!auth.isAuthenticated || auth.token == null || auth.token!.isEmpty) return;
     final ws = WebSocketManager();
     ws.connect(
-      userId: auth.userId.isNotEmpty ? auth.userId : 'courier',
+      userId: auth.userId,
       role: 'COURIER',
       token: auth.token,
       initialRoom: 'radar',
     );
+    _wsSub?.cancel();
 
     _wsSub = ws.messages.listen((msg) {
       if (!mounted) return;
@@ -329,6 +338,14 @@ class _CourierScreenState extends ConsumerState<CourierScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AuthState>(authProvider, (prev, next) {
+      if (next.isAuthenticated &&
+          next.role == AppRole.courier &&
+          (prev?.userId != next.userId || prev?.role != next.role || prev?.token != next.token)) {
+        _refreshAllCourierData();
+      }
+    });
+
     final activePerf = _dailyPerformanceLogs.isNotEmpty
         ? _dailyPerformanceLogs[_selectedDayFilterIndex.clamp(0, _dailyPerformanceLogs.length - 1)]
         : {

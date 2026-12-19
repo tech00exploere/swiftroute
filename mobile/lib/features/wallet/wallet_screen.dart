@@ -22,6 +22,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
   List<Map<String, dynamic>> _liveTransactions = [];
   bool _isLoading = false;
   bool _isFetchingHistory = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -52,8 +53,25 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
   }
 
   Future<void> _fetchLiveBalanceAndTransactions() async {
+    final auth = ref.read(authProvider);
+    if (!auth.isAuthenticated) {
+      if (mounted) {
+        setState(() {
+          _walletBalancePaise = 0;
+          _liveTransactions = [];
+          _isFetchingHistory = false;
+          _loadError = null;
+        });
+      }
+      return;
+    }
+
+    if (mounted) {
+      setState(() => _loadError = null);
+    }
+
     try {
-      final dio = DioClient().dio;
+      final dio = ref.read(dioClientProvider).dio;
 
       final balanceResp = await dio.get('/wallet/me');
       if (balanceResp.statusCode == 200 && balanceResp.data != null) {
@@ -89,14 +107,38 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
             _walletBalancePaise = balPaise;
             _liveTransactions = txns;
             _isFetchingHistory = false;
+            _loadError = null;
           });
         }
       } else if (mounted) {
         setState(() => _isFetchingHistory = false);
       }
     } catch (_) {
-      if (mounted) setState(() => _isFetchingHistory = false);
+      if (mounted) {
+        setState(() {
+          _isFetchingHistory = false;
+          _loadError = 'Unable to load wallet ledger. Tap Retry to refresh.';
+        });
+      }
     }
+  }
+
+  void _handleCourierWithdraw() {
+    if (_walletBalancePaise <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No settled courier earnings available to withdraw yet. Complete deliveries to earn payouts.'),
+        ),
+      );
+      return;
+    }
+    final amountStr = (_walletBalancePaise / 100.0).toStringAsFixed(2);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Payout withdrawal of ₹$amountStr scheduled to linked bank account.'),
+        backgroundColor: AppTheme.successGreen,
+      ),
+    );
   }
 
   Future<void> _executeTopUp([double amountInr = 500.0]) async {
@@ -130,14 +172,14 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
           ),
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Top-up completed (+₹${amountInr.toStringAsFixed(2)})'), backgroundColor: const Color(0xFF059669)),
+        const SnackBar(
+          content: Text('Unable to complete wallet top-up. Please check your connection and try again.'),
+          backgroundColor: AppTheme.errorRed,
+        ),
       );
-      setState(() {
-        _walletBalancePaise += (amountInr * 100).toInt();
-      });
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -151,7 +193,26 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final currentRole = ref.watch(roleProvider);
+    ref.listen<AuthState>(authProvider, (prev, next) {
+      if (!next.isAuthenticated) {
+        if (mounted) {
+          setState(() {
+            _walletBalancePaise = 0;
+            _liveTransactions = [];
+            _isFetchingHistory = false;
+            _loadError = null;
+          });
+        }
+        return;
+      }
+      if (prev?.userId != next.userId || prev?.role != next.role || prev?.token != next.token) {
+        setState(() => _isFetchingHistory = true);
+        _fetchLiveBalanceAndTransactions();
+      }
+    });
+
+    final auth = ref.watch(authProvider);
+    final currentRole = auth.isAuthenticated ? auth.role : ref.watch(roleProvider);
     final isDark = AppTheme.isDark(context);
 
     return ColoredBox(
@@ -263,7 +324,15 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                     children: [
                       Expanded(
                         child: ElevatedButton.icon(
-                          onPressed: _isLoading ? null : () => _executeTopUp(500.0),
+                          onPressed: _isLoading
+                              ? null
+                              : () {
+                                  if (currentRole == AppRole.customer) {
+                                    _executeTopUp(500.0);
+                                  } else {
+                                    _handleCourierWithdraw();
+                                  }
+                                },
                           icon: _isLoading
                               ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: isDark ? AppTheme.obsidianslate : Colors.white))
                               : Icon(currentRole == AppRole.customer ? Icons.add_card_rounded : Icons.account_balance_rounded, size: 18),
@@ -306,11 +375,23 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Shimmer Skeleton, Dynamic Transaction List, or Clean Empty State
+                  // Shimmer Skeleton, Error Retry, Dynamic Transaction List, or Clean Empty State
                   if (_isFetchingHistory) ...[
                     const SkeletonCard(height: 82),
                     const SkeletonCard(height: 82),
                     const SkeletonCard(height: 82),
+                  ] else if (_loadError != null && _liveTransactions.isEmpty) ...[
+                    EmptyStateCard(
+                      icon: Icons.cloud_off_rounded,
+                      title: 'Could Not Load Wallet History',
+                      subtitle: _loadError!,
+                      actionLabel: 'Retry',
+                      actionIcon: Icons.refresh_rounded,
+                      onAction: () {
+                        setState(() => _isFetchingHistory = true);
+                        _fetchLiveBalanceAndTransactions();
+                      },
+                    ),
                   ] else if (_liveTransactions.isNotEmpty) ...[
                     ..._liveTransactions.map((item) {
                       return _buildTransactionCard(

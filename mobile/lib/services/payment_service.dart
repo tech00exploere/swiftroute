@@ -53,6 +53,7 @@ class PaymentService {
       final orderRes = await _dio.post('/payments/create-order', data: {
         'amount_inr': amountInr,
         'receipt': 'rcpt_${DateTime.now().millisecondsSinceEpoch}',
+        'client_platform': kIsWeb ? 'web' : 'mobile_native',
       });
 
       if (orderRes.statusCode != 200 || orderRes.data['razorpay_order_id'] == null) {

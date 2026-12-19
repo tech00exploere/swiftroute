@@ -20,7 +20,7 @@ import 'package:swiftroute/screens/support_chat_sheet.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final auth = ref.watch(authProvider);
-  final role = ref.watch(roleProvider);
+  final role = auth.role;
   final introCompleted = ref.read(introCompletedProvider);
 
   return GoRouter(
@@ -73,7 +73,15 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/login',
-        builder: (context, state) => const LoginScreen(),
+        builder: (context, state) {
+          final tabParam = state.uri.queryParameters['tab'];
+          final roleParam = state.uri.queryParameters['role'];
+          final initialTab = tabParam == 'signup' ? 1 : 0;
+          final initialRole = roleParam == 'courier'
+              ? AppRole.courier
+              : (roleParam == 'customer' ? AppRole.customer : null);
+          return LoginScreen(initialTab: initialTab, initialRole: initialRole);
+        },
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
@@ -159,7 +167,8 @@ class ScaffoldShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final currentRole = ref.watch(roleProvider);
+    final auth = ref.watch(authProvider);
+    final currentRole = auth.isAuthenticated ? auth.role : ref.watch(roleProvider);
     final themeMode = ref.watch(themeModeProvider);
     final isDark = themeMode == ThemeMode.dark;
     final location = GoRouterState.of(context).uri.path;

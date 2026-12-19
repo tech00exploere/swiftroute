@@ -10,6 +10,7 @@ import 'package:swiftroute/features/auth/auth_controller.dart';
 import 'package:swiftroute/features/auth/role_controller.dart';
 import 'package:swiftroute/features/courier_flow/active_delivery_screen.dart';
 import 'package:swiftroute/features/courier_flow/outbox_sync_controller.dart' show databaseProvider;
+import 'package:swiftroute/features/customer_flow/deliveries_screen.dart' show deliveriesProvider;
 import 'package:swiftroute/services/payment_service.dart';
 
 class _StubHttpAdapter implements HttpClientAdapter {
@@ -212,6 +213,93 @@ void main() {
       expect((await testDb.getPendingEvents()), isEmpty);
       expect(DioClient().authToken, isNull);
       expect(container.read(authProvider).isAuthenticated, isFalse);
+    });
+
+    test('Login automatically triggers deliveriesProvider load & 401 expired token auto-clears session', () async {
+      final testDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(testDb.close);
+
+      int ordersFetchCount = 0;
+      bool forceExpiredToken = false;
+
+      DioClient().dio.httpClientAdapter = _StubHttpAdapter((options) {
+        if (options.path.endsWith('/auth/login')) {
+          return _jsonResponse({
+            'access_token': 'jwt_pwd_courier',
+            'user_id': '650123456789012345678902',
+            'name': 'Courier Partner',
+            'email': 'courier@swiftroute.app',
+            'role': 'COURIER',
+            'can_switch_to_courier': true,
+          }, 200);
+        }
+        if (options.path.endsWith('/auth/switch-role')) {
+          final requestedRole = (options.data as Map)['role'] as String;
+          return _jsonResponse({
+            'access_token': 'jwt_switched_$requestedRole',
+            'user_id': '650123456789012345678902',
+            'role': requestedRole,
+            'can_switch_to_courier': true,
+          }, 200);
+        }
+        if (options.path.endsWith('/orders')) {
+          ordersFetchCount++;
+          if (forceExpiredToken) {
+            return _jsonResponse({
+              'error': 'invalid or expired token: token is expired',
+            }, 401);
+          }
+          return _jsonResponse({
+            'orders': [
+              {
+                'id': '650123456789012345678999',
+                'status': 'ASSIGNED',
+                'pickup_address': 'Sector 62, Noida',
+                'dropoff_address': 'Connaught Place, New Delhi',
+                'fare_paise': 18500,
+                'distance_km': 19.4,
+                'package_type': '2-Wheeler',
+              }
+            ],
+          }, 200);
+        }
+        return _jsonResponse({}, 200);
+      });
+
+      final container = ProviderContainer(overrides: [
+        databaseProvider.overrideWithValue(testDb),
+      ]);
+      addTearDown(container.dispose);
+
+      // Before login: deliveriesProvider must NOT call /orders unauthenticated
+      expect(container.read(deliveriesProvider).orders, isEmpty);
+      expect(ordersFetchCount, 0);
+
+      // Login as COURIER -> must set token, role, and allow switching to CUSTOMER and back
+      final loggedIn = await container
+          .read(authProvider.notifier)
+          .login('courier@swiftroute.app', 'Secret123!', AppRole.courier);
+      expect(loggedIn, isTrue);
+      expect(container.read(authProvider).role, AppRole.courier);
+      expect(container.read(authProvider).canSwitchToCourier, isTrue);
+
+      // Switch COURIER -> CUSTOMER -> must retain canSwitchToCourier == true
+      final switchedToCust = await container.read(authProvider.notifier).switchRole(AppRole.customer);
+      expect(switchedToCust, isTrue);
+      expect(container.read(authProvider).role, AppRole.customer);
+      expect(container.read(authProvider).canSwitchToCourier, isTrue);
+
+      // Watching deliveriesProvider after login automatically fetches live orders
+      container.read(deliveriesProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(ordersFetchCount, greaterThanOrEqualTo(1));
+      expect(container.read(deliveriesProvider).orders.length, 1);
+
+      // Simulate expired JWT on protected /orders call -> auto-clears dead session cleanly
+      forceExpiredToken = true;
+      await container.read(deliveriesProvider.notifier).fetchOrders();
+      expect(container.read(authProvider).isAuthenticated, isFalse);
+      expect(DioClient().authToken, isNull);
     });
   });
 }

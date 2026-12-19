@@ -6,6 +6,7 @@ import 'package:swiftroute/core/network/dio_client.dart';
 import 'package:swiftroute/core/theme/app_theme.dart';
 import 'package:swiftroute/core/theme/components.dart';
 import 'package:swiftroute/core/websocket/ws_manager.dart';
+import 'package:swiftroute/features/auth/auth_controller.dart';
 
 class DeliveryItem {
   final String id;
@@ -35,7 +36,10 @@ class DeliveryItem {
 
 final deliveriesProvider = StateNotifierProvider<DeliveriesNotifier, DeliveriesState>((ref) {
   final dio = ref.watch(dioClientProvider).dio;
-  return DeliveriesNotifier(dio);
+  final authSlice = ref.watch(
+    authProvider.select((a) => (a.isAuthenticated, a.userId, a.role, a.token)),
+  );
+  return DeliveriesNotifier(dio, isAuthenticated: authSlice.$1);
 });
 
 class DeliveriesState {
@@ -77,16 +81,19 @@ class DeliveriesState {
 
 class DeliveriesNotifier extends StateNotifier<DeliveriesState> {
   final dynamic dio;
+  final bool isAuthenticated;
   StreamSubscription? _wsSub;
 
-  DeliveriesNotifier(this.dio)
+  DeliveriesNotifier(this.dio, {this.isAuthenticated = false})
       : super(DeliveriesState(
           orders: [],
           selectedFilterIndex: 0,
           isLoading: false,
         )) {
-    fetchOrders();
-    _listenWebSocket();
+    if (isAuthenticated) {
+      fetchOrders();
+      _listenWebSocket();
+    }
   }
 
   void _listenWebSocket() {
@@ -170,7 +177,12 @@ class DeliveriesNotifier extends StateNotifier<DeliveriesState> {
 
       state = state.copyWith(orders: parsed, isLoading: false);
     } catch (e) {
-      state = state.copyWith(orders: [], isLoading: false, error: e.toString());
+      if (!mounted) return;
+      state = state.copyWith(
+        orders: [],
+        isLoading: false,
+        error: 'Unable to load deliveries. Pull down or tap Retry.',
+      );
     }
   }
 
@@ -285,14 +297,23 @@ class DeliveriesScreen extends ConsumerWidget {
                               physics: const AlwaysScrollableScrollPhysics(),
                               padding: const EdgeInsets.fromLTRB(16, 36, 16, 96),
                               children: [
-                                EmptyStateCard(
-                                  icon: Icons.inbox_outlined,
-                                  title: 'No Deliveries Found',
-                                  subtitle: 'You have no active or past deliveries in this tab yet.',
-                                  actionLabel: 'Book Your First Delivery',
-                                  actionIcon: Icons.add_location_alt_outlined,
-                                  onAction: () => context.go('/customer'),
-                                ),
+                                deliveriesState.error != null
+                                    ? EmptyStateCard(
+                                        icon: Icons.cloud_off_rounded,
+                                        title: 'Could Not Load Deliveries',
+                                        subtitle: deliveriesState.error!,
+                                        actionLabel: 'Retry Loading',
+                                        actionIcon: Icons.refresh_rounded,
+                                        onAction: notifier.fetchOrders,
+                                      )
+                                    : EmptyStateCard(
+                                        icon: Icons.inbox_outlined,
+                                        title: 'No Deliveries Found',
+                                        subtitle: 'You have no active or past deliveries in this tab yet.',
+                                        actionLabel: 'Book Your First Delivery',
+                                        actionIcon: Icons.add_location_alt_outlined,
+                                        onAction: () => context.go('/customer'),
+                                      ),
                               ],
                             )
                           : ListView.builder(

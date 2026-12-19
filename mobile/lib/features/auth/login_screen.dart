@@ -9,15 +9,40 @@ import 'package:swiftroute/features/auth/google_sign_in_button.dart';
 import 'package:swiftroute/features/auth/role_controller.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({
+    super.key,
+    this.initialTab = 0,
+    this.initialRole,
+  });
+
+  final int initialTab;
+  final AppRole? initialRole;
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
-  int _activeTab = 0; // 0: Login, 1: Create Account
-  AppRole _selectedRole = AppRole.customer;
+  late int _activeTab; // 0: Login, 1: Create Account
+  late AppRole _selectedRole;
+
+  @override
+  void initState() {
+    super.initState();
+    _activeTab = widget.initialTab;
+    _selectedRole = widget.initialRole ?? ref.read(roleProvider);
+  }
+
+  @override
+  void didUpdateWidget(covariant LoginScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTab != oldWidget.initialTab) {
+      _activeTab = widget.initialTab;
+    }
+    if (widget.initialRole != null && widget.initialRole != oldWidget.initialRole) {
+      _selectedRole = widget.initialRole!;
+    }
+  }
 
   // Login Form Controllers
   final TextEditingController _loginEmailController = TextEditingController();
@@ -57,8 +82,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     } else {
       final err = ref.read(authProvider).error ?? 'Invalid email or password.';
+      final isCourierRoleMismatch = _selectedRole == AppRole.courier &&
+          (err.toLowerCase().contains('customer') || err.toLowerCase().contains('not authorized'));
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(err), backgroundColor: AppTheme.errorRed),
+        SnackBar(
+          content: Text(err),
+          backgroundColor: AppTheme.errorRed,
+          action: isCourierRoleMismatch
+              ? SnackBarAction(
+                  label: 'Sign In as Customer',
+                  textColor: Colors.white,
+                  onPressed: () {
+                    setState(() => _selectedRole = AppRole.customer);
+                    ref.read(roleProvider.notifier).setRole(AppRole.customer);
+                    _handleLogin();
+                  },
+                )
+              : null,
+        ),
       );
     }
   }
@@ -104,8 +145,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _handleGoogleSignIn() async {
-    final role = ref.read(roleProvider);
-    final ok = await ref.read(authProvider.notifier).loginWithGoogle(role);
+    ref.read(roleProvider.notifier).setRole(_selectedRole);
+    final ok = await ref.read(authProvider.notifier).loginWithGoogle(_selectedRole);
     if (!mounted) return;
     if (ok) {
       final updatedRole = ref.read(authProvider).role;
@@ -525,7 +566,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     selectedColor: p.brandPrimary.withValues(alpha: 0.14),
                     side: BorderSide(color: _selectedRole == AppRole.customer ? p.brandPrimary : p.border),
                     showCheckmark: false,
-                    onSelected: (_) => setState(() => _selectedRole = AppRole.customer),
+                    onSelected: (_) {
+                      setState(() => _selectedRole = AppRole.customer);
+                      ref.read(roleProvider.notifier).setRole(AppRole.customer);
+                    },
                   ),
                   ChoiceChip(
                     label: Text(
@@ -540,13 +584,40 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     selectedColor: p.telemetryBlue.withValues(alpha: 0.14),
                     side: BorderSide(color: _selectedRole == AppRole.courier ? p.telemetryBlue : p.border),
                     showCheckmark: false,
-                    onSelected: (_) => setState(() => _selectedRole = AppRole.courier),
+                    onSelected: (_) {
+                      setState(() => _selectedRole = AppRole.courier);
+                      ref.read(roleProvider.notifier).setRole(AppRole.courier);
+                    },
                   ),
                 ],
               ),
             ],
           ),
         ),
+        if (authState.error != null && authState.error!.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: p.error.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.error.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.error_outline_rounded, color: p.error, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    authState.error!,
+                    style: TextStyle(color: p.error, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
 
         AnimatedSwitcher(

@@ -98,7 +98,7 @@ class _SupportChatSheetState extends ConsumerState<SupportChatSheet> {
 
     try {
       final auth = ref.read(authProvider);
-      final dio = DioClient().dio;
+      final dio = ref.read(dioClientProvider).dio;
       final response = await dio.post('/support/chat', data: {
         'user_id': auth.userId.isNotEmpty ? auth.userId : roleStr.toLowerCase(),
         'role': roleStr,
