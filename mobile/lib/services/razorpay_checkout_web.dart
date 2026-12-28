@@ -3,8 +3,6 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'razorpay_checkout.dart';
 
-/// Opens the Razorpay Standard Web Checkout modal (`checkout.js` loaded in web/index.html)
-/// and resolves with the genuine `razorpay_payment_id`, `razorpay_order_id`, and `razorpay_signature`.
 Future<RazorpayCheckoutResponse?> openRazorpayCheckout({
   required String keyId,
   required String orderId,
